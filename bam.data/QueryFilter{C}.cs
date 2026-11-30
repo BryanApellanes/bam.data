@@ -174,11 +174,15 @@ namespace Bam.Data
         /// <summary>
         /// Adds an InComparison if the specified object array is not null and is not empty.
         /// </summary>
+        /// <remarks>
+        /// Boxed <see cref="ulong"/> values are bound the way <c>==</c> binds them: mapped to <see cref="long"/> for a
+        /// plain column, raw for a key or foreign-key column (bam.data#54). Other values pass through unchanged.
+        /// </remarks>
         public new QueryFilter<C> In(params object[] values)
         {
             if (values != null && values.Length > 0)
             {
-                Add(new InComparison(ColumnName, values));
+                Add(new InComparison(ColumnName, values.Select(value => value is ulong unsigned ? ToQueryValue(unsigned).GetValue() : value).ToArray()));
             }
             return this;
         }
@@ -188,11 +192,16 @@ namespace Bam.Data
         /// </summary>
         /// <param name="values">The unsigned long values to match against.</param>
         /// <returns>This QueryFilter instance for method chaining.</returns>
+        /// <remarks>
+        /// Each value is bound the way <c>==</c> binds it: mapped to <see cref="long"/> for a plain column, as
+        /// <see cref="ulong"/> columns are stored, and raw for a key or foreign-key column. Binding the raw values made an
+        /// <c>In</c> over a plain <see cref="ulong"/> column match nothing (bam.data#54).
+        /// </remarks>
         public QueryFilter<C> In(ulong[] values)
         {
             if (values != null && values.Length > 0)
             {
-                Add(new InComparison(ColumnName, values));
+                Add(new InComparison(ColumnName, values.Select(value => ToQueryValue(value).GetValue()).ToArray()));
             }
             return this;
         }
