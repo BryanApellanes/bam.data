@@ -426,7 +426,8 @@ namespace Bam.Data
         /// Executes a schema script whose statements may fail because the objects they create already exist. Each
         /// statement (split on the builder's <see cref="ISqlStringBuilder.GoText"/>, outside quotes and comments; see
         /// <see cref="SchemaScriptStatements"/>) runs as its own command, on every provider, so the statements after a
-        /// failing one still run: adding a type, or an index, to a schema whose other tables exist creates it. A failing
+        /// failing one still run: adding a type, or an index, to a schema whose other tables exist creates it. The one
+        /// exception is a script that carries parameters, which still runs as one command (schema writers emit none). A failing
         /// statement is reported through <see cref="CommandException"/> and does not stop the script or throw; every other
         /// <c>ExecuteSql</c> call throws on failure.
         /// </summary>
@@ -438,7 +439,7 @@ namespace Bam.Data
             _toleratingErrors.Value = true;
             try
             {
-                if (parameterBuilder.GetParameters(builder).Length > 0)
+                if (builder.Filters.OfType<IParameterInfo>().Any())
                 {
                     // A parameterized script can't be divided among its statements, so it runs as one command, as it
                     // always has. Schema writers emit no parameters; this is for hand-built scripts that do.

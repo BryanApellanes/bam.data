@@ -7,7 +7,10 @@ namespace Bam.Data
     /// so <see cref="Database.ExecuteSchemaScript(ISqlStringBuilder, IParameterBuilder)"/> can run each one as its own
     /// command (bam.data#35). A separator inside a quoted literal (<c>'...'</c>), a quoted identifier (<c>"..."</c> or
     /// <c>[...]</c>) or a comment (<c>-- ...</c>, <c>/* ... */</c>) doesn't end a statement, so a default value such as
-    /// <c>DEFAULT 'a;b'</c> is never cut.
+    /// <c>DEFAULT 'a;b'</c> is never cut. It understands standard SQL quoting only: <c>''</c> inside a literal, <c>""</c>
+    /// inside a quoted name, and T-SQL brackets. MySQL backticks, backslash escapes and <c>#</c> comments, and Postgres
+    /// <c>E''</c> and <c>$$</c> quoting, are not recognised; no schema writer emits them, and one that starts to must not
+    /// put the separator inside them.
     /// </summary>
     public static class SchemaScriptStatements
     {
@@ -109,10 +112,24 @@ namespace Bam.Data
 
         private static bool IsOnlyComments(string statement)
         {
-            foreach (string line in statement.Split('\n'))
+            int index = 0;
+            while (index < statement.Length)
             {
-                string text = line.Trim();
-                if (text.Length > 0 && !text.StartsWith("--", StringComparison.Ordinal))
+                if (char.IsWhiteSpace(statement[index]))
+                {
+                    index++;
+                }
+                else if (At(statement, index, "--"))
+                {
+                    int end = statement.IndexOf('\n', index);
+                    index = end < 0 ? statement.Length : end;
+                }
+                else if (At(statement, index, "/*"))
+                {
+                    int end = statement.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                    index = end < 0 ? statement.Length : end + 2;
+                }
+                else
                 {
                     return false;
                 }

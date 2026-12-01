@@ -85,7 +85,7 @@ public class SchemaScriptShould : UnitTestMenuContainer
                 const string Go = ";\r\n";
                 string script = "CREATE TABLE T (Name TEXT DEFAULT 'a;\r\nb', \"x;\r\ny\" INTEGER, [p;\r\nq] INTEGER)" + Go
                     + "-- a comment;\r\n" + "/* block;\r\n */ CREATE TABLE U (Note TEXT DEFAULT 'it''s;\r\nok')" + Go
-                    + "   " + Go + "\r\n-- only a comment\r\n" + Go + "CREATE TABLE V (Id INTEGER)";
+                    + "   " + Go + "\r\n-- only a comment\r\n" + Go + "/* only a block comment */" + Go + "CREATE TABLE V (Id INTEGER)";
                 IReadOnlyList<string> statements = SchemaScriptStatements.Split(script, Go);
                 return new SplitOutcome(statements.Count, statements.Count > 0 ? statements[0] : string.Empty,
                     statements.Count > 1 ? statements[1] : string.Empty, statements.Count > 2 ? statements[2] : string.Empty,
@@ -113,7 +113,8 @@ public class SchemaScriptShould : UnitTestMenuContainer
 
     private static int Indexes(SQLiteDatabase database, string tableName)
     {
-        DataTable table = database.GetDataTableFromReader($"SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '{tableName}' AND sql IS NOT NULL", Array.Empty<DbParameter>());
+        DbParameter tableNameParameter = database.ServiceProvider.Get<IParameterBuilder>().BuildParameter("@tableName", tableName);
+        DataTable table = database.GetDataTableFromReader("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = @tableName AND sql IS NOT NULL", new[] { tableNameParameter });
         return table.Rows.Count;
     }
 
@@ -134,7 +135,7 @@ public class SchemaScriptShould : UnitTestMenuContainer
                 Directory.Delete(directory, true);
             }
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // best effort: SQLite may still hold the file briefly
         }
