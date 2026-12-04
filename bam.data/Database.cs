@@ -1679,9 +1679,11 @@ namespace Bam.Data
                 {
                     _schemaNames.Add(schemaName);
                     SchemaWriter schema = ServiceProvider.Get<SchemaWriter>();
+                    schema.ExistingColumns = tableName => GetTableColumnNames(schema.TableNameFormatter(tableName));
                     schema.WriteSchemaScript(type);
                     // CREATE TABLE and ADD CONSTRAINT are not idempotent, and the script re-runs after every process start.
                     ExecuteSchemaScript(schema, ServiceProvider.Get<IParameterBuilder>());
+                    ThrowIfColumnsNotAdded(schema);
                     result = EnsureSchemaStatus.Success;
                 }
                 else
@@ -1745,6 +1747,55 @@ namespace Bam.Data
 				entry.Save();
 			}
 		}
+
+        /// <summary>
+        /// Gets the names of the columns a table has, or null when the table doesn't exist (bam.data#61). It reads the
+        /// column names from an empty select (<c>SELECT * FROM table WHERE 1 = 0</c>), which every supported provider
+        /// answers without catalog queries. A missing table is the expected answer for a new schema, so the failure is
+        /// not raised through <see cref="CommandException"/>.
+        /// </summary>
+        /// <param name="formattedTableName">The table name, already formatted for this provider's SQL.</param>
+        /// <returns>The column names, or null when the table doesn't exist.</returns>
+        public virtual IReadOnlyCollection<string>? GetTableColumnNames(string formattedTableName)
+        {
+            DbConnection conn = GetDbConnection();
+            try
+            {
+                conn.Open();
+                using DbCommand command = conn.CreateCommand();
+                command.CommandText = $"SELECT * FROM {formattedTableName} WHERE 1 = 0";
+                using DbDataReader reader = command.ExecuteReader();
+                return GetColumnNames(reader);
+            }
+            catch (DbException)
+            {
+                return null;
+            }
+            finally
+            {
+                ReleaseConnection(conn);
+            }
+        }
+
+        /// <summary>
+        /// Throws <see cref="ColumnsNotAddedException"/> when a column the schema writer added to an existing table is
+        /// still missing after the script ran (bam.data#61). The add itself was tolerated like every schema statement,
+        /// so this check is what makes the failure loud.
+        /// </summary>
+        private void ThrowIfColumnsNotAdded(SchemaWriter schema)
+        {
+            List<AddedColumn> missing = new List<AddedColumn>();
+            foreach (IGrouping<string, AddedColumn> table in schema.AddedColumns.GroupBy(column => column.TableName))
+            {
+                HashSet<string> present = new HashSet<string>(GetTableColumnNames(schema.TableNameFormatter(table.Key)) ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+                missing.AddRange(table.Where(column => !present.Contains(column.ColumnName)));
+            }
+
+            if (missing.Count > 0)
+            {
+                throw new ColumnsNotAddedException(missing);
+            }
+        }
 
         private static List<string> GetColumnNames(DbDataReader reader)
         {
