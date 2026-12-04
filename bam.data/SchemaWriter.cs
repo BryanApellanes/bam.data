@@ -17,7 +17,37 @@ namespace Bam.Data
             KeyColumnFormat = "{0} IDENTITY (1,1) PRIMARY KEY";
             AddForeignKeyColumnFormat = "ALTER TABLE {0} ADD CONSTRAINT {1} FOREIGN KEY ({2}) REFERENCES {3} ({4})";
             CreateTableFormat= "CREATE TABLE {0} ({1})"; 
+            AddColumnFormat = "ALTER TABLE {0} ADD {1}";
         }
+
+        /// <summary>
+        /// Gets or sets the format string for adding a column to an existing table: <c>{0}</c> is the formatted table
+        /// name and <c>{1}</c> the column definition from <see cref="GetColumnDefinition(ColumnAttribute)"/>. The
+        /// default, <c>ALTER TABLE {0} ADD {1}</c>, is accepted by every supported provider.
+        /// </summary>
+        public string AddColumnFormat
+        {
+            get;
+            protected set;
+        }
+
+        /// <summary>
+        /// Gets or sets how the writer learns which columns a table already has (bam.data#61): given a table name, the
+        /// names of its columns, or null when the table doesn't exist yet. When it's set, the schema script adds each
+        /// declared column that an existing table lacks, after the tables are created and before foreign keys and
+        /// indexes, so an index over a new column finds it. When it's null, the writer adds no columns.
+        /// </summary>
+        public Func<string, IReadOnlyCollection<string>?>? ExistingColumns
+        {
+            get;
+            set;
+        }
+
+        readonly List<AddedColumn> _addedColumns = new List<AddedColumn>();
+        /// <summary>
+        /// Gets the columns this writer has written an add for, so the caller can check they exist once the script ran.
+        /// </summary>
+        public IReadOnlyList<AddedColumn> AddedColumns => _addedColumns;
 
         /// <summary>
         /// Event fired when drop operations are enabled on this SchemaWriter.
@@ -99,6 +129,7 @@ namespace Bam.Data
         public bool WriteSchemaScript(Type type)
         {
             ForEachTable(type, this.WriteCreateTable);
+            ForEachTable(type, this.WriteAddMissingColumns);
             this.WriteForeignKeys(type);
             ForEachTable(type, t => this.WriteCreateIndexes(t));
             return true;
@@ -112,6 +143,7 @@ namespace Bam.Data
 		public bool WriteSchemaScript(Assembly assembly)
 		{
 			ForEachTable(assembly, this.WriteCreateTable, t => t.HasCustomAttributeOfType<TableAttribute>());
+			ForEachTable(assembly, this.WriteAddMissingColumns, t => t.HasCustomAttributeOfType<TableAttribute>());
 			this.WriteForeignKeys(assembly, t => t.HasCustomAttributeOfType<TableAttribute>());
 			ForEachTable(assembly, t => this.WriteCreateIndexes(t), t => t.HasCustomAttributeOfType<TableAttribute>());
 			return true;
@@ -186,6 +218,52 @@ namespace Bam.Data
             ColumnAttribute[] columns = GetColumns(daoType);
             string columnDefinitions = GetColumnDefinitions(columns);
             WriteCreateTable(Dao.TableName(daoType), columnDefinitions);
+        }
+
+        /// <summary>
+        /// Writes an add for each column the Dao type declares that its existing table lacks, as reported by
+        /// <see cref="ExistingColumns"/> (bam.data#61). Writes nothing when <see cref="ExistingColumns"/> is null or
+        /// the table doesn't exist yet, since its CREATE TABLE makes every column. Names compare without case, because
+        /// providers fold unquoted names (Postgres to lower case, Oracle to upper). A missing key column is not added:
+        /// a primary key can't be added to a table that has rows.
+        /// </summary>
+        /// <param name="daoType">The Dao type whose columns to add.</param>
+        protected virtual void WriteAddMissingColumns(Type daoType)
+        {
+            if (ExistingColumns is null)
+            {
+                return;
+            }
+
+            string tableName = Dao.TableName(daoType);
+            IReadOnlyCollection<string>? existing = ExistingColumns(tableName);
+            if (existing is null)
+            {
+                return;
+            }
+
+            HashSet<string> existingNames = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+            foreach (ColumnAttribute column in GetColumns(daoType))
+            {
+                if (column is KeyColumnAttribute || existingNames.Contains(column.Name))
+                {
+                    continue;
+                }
+
+                WriteAddColumn(tableName, column);
+                Go();
+                _addedColumns.Add(new AddedColumn(tableName, column.Name));
+            }
+        }
+
+        /// <summary>
+        /// Writes one statement that adds the specified column to an existing table, using <see cref="AddColumnFormat"/>.
+        /// </summary>
+        /// <param name="tableName">The table to add the column to.</param>
+        /// <param name="column">The column to add.</param>
+        public virtual void WriteAddColumn(string tableName, ColumnAttribute column)
+        {
+            Builder.AppendFormat(AddColumnFormat, TableNameFormatter(tableName), GetColumnDefinition(column));
         }
 
         /// <summary>
