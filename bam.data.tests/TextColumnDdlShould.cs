@@ -6,7 +6,7 @@ namespace Bam.Tests;
 
 /// <summary>
 /// bam.generators#44: each schema writer renders an unbounded <c>Text</c> column as its provider's unbounded text type,
-/// and a <c>VarChar</c> with any length as before.
+/// and a <c>VarChar</c> at its declared length up to the provider's ceiling, beyond which it renders as unbounded text.
 /// </summary>
 [UnitTestMenu("Text column DDL should")]
 public class TextColumnDdlShould : UnitTestMenuContainer
@@ -98,6 +98,21 @@ public class TextColumnDdlShould : UnitTestMenuContainer
             because.ItsTrue($"MySQL keeps VARCHAR(16383) ({d[7]})", d[7].Contains("(16383)") && !d[7].Contains("LONGTEXT"));
             because.ItsTrue($"PostgreSQL: over 10485760 is text ({d[8]})", d[8].Contains(" text") && !d[8].Contains("("));
         })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void MatchTheTextTypeInAnyCase()
+    {
+        When.A<TextColumnDdlShould>("renders TEXT, Text and text on Oracle",
+            () => this,
+            _ => new DdlOutcome(new[] { "TEXT", "Text", "text" }
+                .Select(type => new OracleSqlStringBuilder().GetColumnDefinition(new ColumnAttribute { Name = "StackTrace", DbDataType = type, MaxLength = "", AllowNull = true }))
+                .ToArray()))
+        .TheTest
+        .ShouldPass<DdlOutcome>((because, outcome) =>
+            because.ItsTrue($"each is CLOB ({string.Join(" | ", outcome.Definitions)})", outcome.Definitions.All(ddl => ddl.Contains(" CLOB"))))
         .SoBeHappy()
         .UnlessItFailed();
     }

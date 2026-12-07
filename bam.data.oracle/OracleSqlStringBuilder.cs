@@ -268,6 +268,7 @@ namespace Bam.Data
 					return "BLOB";
 				case "Text":
 				case "text":
+				case "TEXT":
 					return "CLOB"; // unbounded text ([TextColumn], bam.generators#44)
 				case "DateTime":
 					return "DATE DEFAULT (sysdate)";

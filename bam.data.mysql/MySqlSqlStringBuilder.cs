@@ -49,8 +49,14 @@ namespace Bam.Data
 
         /// <summary>
         /// The largest <c>VARCHAR(n)</c>, in characters, that fits MySQL's 65,535-byte limit in utf8mb4 (4 bytes a
-        /// character). A longer VarChar is rendered as unbounded text (bam.generators#44). The limit is per row, so a
-        /// table with several long VarChar columns can still exceed it.
+        /// character). A longer VarChar is rendered as unbounded text (bam.generators#44).
+        /// <para>
+        /// 16383 is the limit for a single column only. MySQL's row limit is shared by every column in the row
+        /// (<c>TEXT</c> and <c>BLOB</c> count 9 to 12 bytes), so a <c>VarChar</c> anywhere near this long fails with
+        /// error 1118 ("Row size too large") in any table with other string columns; even five default
+        /// <c>VarChar(4000)</c> columns exceed it. On MySQL, use unbounded <c>[TextColumn]</c> for long text.
+        /// Row-size-aware promotion is tracked in bam.data#70.
+        /// </para>
         /// </summary>
         public const int VarCharCeiling = 16383;
 
