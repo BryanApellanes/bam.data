@@ -110,10 +110,15 @@ namespace Bam.Data
             incubator.Set<SqlStringBuilder>(builder);
         }
         
+        /// <summary>
+        /// Writes the key column as an auto-incrementing primary key: <c>BIGSERIAL</c> for a
+        /// <c>BigInt</c> key, so 64-bit ids match the other providers, and <c>SERIAL</c> otherwise.
+        /// </summary>
+        /// <param name="keyColumn">The key column to write.</param>
         public override string GetKeyColumnDefinition(KeyColumnAttribute keyColumn)
         {
             KeyColumnAttribute key = keyColumn.CopyAs<KeyColumnAttribute>();
-            key.DbDataType = "SERIAL";
+            key.DbDataType = "bigint".Equals(keyColumn.DbDataType, StringComparison.OrdinalIgnoreCase) ? "BIGSERIAL" : "SERIAL";
             return $"{GetColumnDefinition(key)} PRIMARY KEY ";
         }
 
@@ -122,8 +127,12 @@ namespace Bam.Data
             string max = $"({column.MaxLength})";
             string type = column.DbDataType.ToLowerInvariant();
 
-            if (type.Equals("bigint") ||
-                type.Equals("int"))
+            if (type.Equals("bigint"))
+            {
+                type = "BIGINT";
+                max = "";
+            }
+            else if (type.Equals("int"))
             {
                 type = "INT";
                 max = "";
@@ -147,7 +156,7 @@ namespace Bam.Data
                 type = "bytea";
                 max = "";
             }
-            else if (type.Equals("serial"))
+            else if (type.Equals("serial") || type.Equals("bigserial"))
             {
                 max = "";
             }

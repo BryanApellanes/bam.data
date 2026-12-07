@@ -70,6 +70,47 @@ public class PostgresCrudShould : IntegrationTestMenuContainer
     }
 
     [IntegrationTest]
+    public void StoreAKeyPastThe32BitRange()
+    {
+        PostgresDatabase db = SetupDb();
+        db.ExecuteSql("DROP TABLE IF EXISTS TestItem");
+        PostgresDatabase fresh = new PostgresDatabase("localhost", "bamtest",
+            new NpgsqlCredentials { UserId = "postgres", Password = Password });
+        fresh.TryEnsureSchema<TestItem>();
+
+        After.Setup(reg => reg.Set<IDatabase>(fresh))
+        .When<IDatabase>("stores and loads a TestItem whose key is past 2^31", (database, reg) =>
+        {
+            string idType;
+            using (NpgsqlConnection conn = new NpgsqlConnection(fresh.ConnectionString))
+            {
+                conn.Open();
+                using NpgsqlCommand typeQuery = new NpgsqlCommand("SELECT data_type FROM information_schema.columns WHERE table_name = 'testitem' AND column_name = 'Id'", conn);
+                idType = (string)typeQuery.ExecuteScalar()!;
+                using NpgsqlCommand bump = new NpgsqlCommand("SELECT setval(pg_get_serial_sequence('testitem', 'Id'), 3000000000)", conn);
+                bump.ExecuteScalar();
+            }
+
+            TestItem item = new TestItem(database) { Name = "Past int32", Quantity = 1, Price = 1m, IsActive = true, Created = DateTime.Now };
+            item.Save(database);
+            ulong savedId = item.Id!.Value;
+            TestItem? loaded = TestItem.GetById(savedId, fresh);
+            return new WideKeyOutcome(idType, savedId, loaded?.Name);
+        })
+        .TheTest
+        .ShouldPass<WideKeyOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"the Id column is bigint ({outcome.IdType})", outcome.IdType == "bigint");
+            because.ItsTrue($"the saved Id is past int.MaxValue ({outcome.SavedId})", outcome.SavedId > int.MaxValue);
+            because.ItsTrue("the item loads back by that Id", outcome.LoadedName == "Past int32");
+        })
+        .SoBeHappy(_ => { })
+        .UnlessItFailed();
+    }
+
+    private sealed record WideKeyOutcome(string IdType, ulong SavedId, string? LoadedName);
+
+    [IntegrationTest]
     public void UpdateExisting()
     {
         PostgresDatabase db = SetupDb();
