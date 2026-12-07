@@ -48,10 +48,29 @@ namespace Bam.Data
         }
 
 
+        /// <summary>
+        /// Writes one statement that adds the specified column to an existing table. A <see cref="ForeignKeyAttribute"/>
+        /// column carries its reference inline (<c>REFERENCES [table](key)</c>), the same reference
+        /// <see cref="WriteCreateTable(string, string, dynamic[])"/> writes, because SQLite can't add a foreign key to an
+        /// existing table any other way (bam.data#63). SQLite accepts the inline reference only when the column's default
+        /// is NULL while foreign keys are enforced; a generated foreign key column has no default.
+        /// </summary>
+        /// <param name="tableName">The table to add the column to.</param>
+        /// <param name="column">The column to add.</param>
+        public override void WriteAddColumn(string tableName, ColumnAttribute column)
+        {
+            string definition = GetColumnDefinition(column);
+            if (column is ForeignKeyAttribute foreignKey && !string.IsNullOrWhiteSpace(foreignKey.ReferencedTable) && !string.IsNullOrWhiteSpace(foreignKey.ReferencedKey))
+            {
+                definition = string.Format("{0} REFERENCES [{1}]({2})", definition, foreignKey.ReferencedTable, foreignKey.ReferencedKey);
+            }
+            Builder.AppendFormat(AddColumnFormat, TableNameFormatter(tableName), definition);
+        }
+
         protected override void WriteForeignKeys(Type daoType)
         {
-            // empty implementation 
-            // SQLite can't alter a table to add foreign keys
+            // empty implementation
+            // SQLite can't alter a table to add foreign keys; an added foreign key column carries its reference inline (WriteAddColumn)
         }
 
         protected override void WriteDropForeignKeys(Type daoType)
