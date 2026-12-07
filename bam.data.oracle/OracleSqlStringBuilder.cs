@@ -260,6 +260,9 @@ namespace Bam.Data
 					return "NUMBER({0},2)".Format(GetNumberMaxLength(column));
 				case "VarBinary":
 					return "BLOB";
+				case "Text":
+				case "text":
+					return "CLOB"; // unbounded text ([TextColumn], bam.generators#44)
 				case "DateTime":
 					return "DATE DEFAULT (sysdate)";
 				case "Bit":

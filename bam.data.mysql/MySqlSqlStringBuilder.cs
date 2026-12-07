@@ -91,6 +91,12 @@ namespace Bam.Data
                 type = "BLOB";
                 max = "";
             }
+            else if (type.Equals("text"))
+            {
+                // unbounded text ([TextColumn], bam.generators#44); TEXT caps at 64 KB
+                type = "LONGTEXT";
+                max = "";
+            }
 
             return string.Format("{0} {1}{2}{3}", column.Name, type, max, column.AllowNull ? "" : " NOT NULL");
         }

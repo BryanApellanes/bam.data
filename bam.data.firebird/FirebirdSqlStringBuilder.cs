@@ -88,6 +88,11 @@ namespace Bam.Data
             {
                 max = "";
             }
+            else if (type.Equals("text"))
+            {
+                type = "BLOB SUB_TYPE TEXT"; // unbounded text ([TextColumn], bam.generators#44)
+                max = "";
+            }
             else if (type.Equals("jsonb"))
             {
                 // storage/retrieval degrade only - no JSON querying. DEFAULT on a

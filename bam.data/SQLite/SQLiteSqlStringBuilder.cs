@@ -100,6 +100,10 @@ namespace Bam.Data
             {
                 throw new NotSupportedException($"{this.GetType().Name} does not support uuid[] columns: declared as {column.Name}.");
             }
+            if ("text".Equals(type, StringComparison.OrdinalIgnoreCase))
+            {
+                type = "TEXT"; // unbounded text ([TextColumn], bam.generators#44)
+            }
             if ("jsonb".Equals(type, StringComparison.OrdinalIgnoreCase))
             {
                 type = "TEXT"; // storage/retrieval degrade only - no JSON querying

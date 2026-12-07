@@ -160,6 +160,11 @@ namespace Bam.Data
             {
                 max = "";
             }
+            else if (type.Equals("text"))
+            {
+                // unbounded text ([TextColumn], bam.generators#44)
+                max = "";
+            }
             else if (type.Equals("jsonb") || type.Equals("uuid[]"))
             {
                 // parameterless types: an empty MaxLength would otherwise render "jsonb()"

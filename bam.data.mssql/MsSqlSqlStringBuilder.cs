@@ -31,8 +31,10 @@ namespace Bam.Data
 			{
 				throw new NotSupportedException($"{this.GetType().Name} does not support uuid[] columns: declared as {column.Name}.");
 			}
-			if ("jsonb".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
+			if ("jsonb".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase) ||
+				"text".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
 			{
+				// jsonb and unbounded text ([TextColumn], bam.generators#44) are both NVARCHAR(MAX)
 				return string.Format("\"{0}\" NVARCHAR(MAX){1}{2}", column.Name, GetColumnDefaultClause(column), column.AllowNull ? "" : " NOT NULL");
 			}
 			string max = string.Format("({0})", column.MaxLength);
