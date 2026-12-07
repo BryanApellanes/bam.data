@@ -47,6 +47,19 @@ namespace Bam.Data
             return string.Format("{0} AUTO_INCREMENT PRIMARY KEY ", GetColumnDefinition(keyColumn));
         }
 
+        /// <summary>
+        /// The largest <c>VARCHAR(n)</c>, in characters, that fits MySQL's 65,535-byte limit in utf8mb4 (4 bytes a
+        /// character). A longer VarChar is rendered as unbounded text (bam.generators#44).
+        /// <para>
+        /// 16383 is the limit for a single column only. MySQL's row limit is shared by every column in the row
+        /// (<c>TEXT</c> and <c>BLOB</c> count 9 to 12 bytes), so a <c>VarChar</c> anywhere near this long fails with
+        /// error 1118 ("Row size too large") in any table with other string columns; even five default
+        /// <c>VarChar(4000)</c> columns exceed it. On MySQL, use unbounded <c>[TextColumn]</c> for long text.
+        /// Row-size-aware promotion is tracked in bam.data#70.
+        /// </para>
+        /// </summary>
+        public const int VarCharCeiling = 16383;
+
         public override string GetColumnDefinition(ColumnAttribute column)
         {
             if ("vector".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
@@ -69,7 +82,7 @@ namespace Bam.Data
                 return string.Format("{0} JSON{1}{2}", column.Name, jsonDefault, column.AllowNull ? "" : " NOT NULL");
             }
             string max = string.Format("({0})", column.MaxLength);
-            string type = column.DbDataType.ToLowerInvariant();
+            string type = IsVarCharOver(column, VarCharCeiling) ? "text" : column.DbDataType.ToLowerInvariant();
 
             if (type.Equals("bigint") ||
                 type.Equals("int") ||
@@ -89,6 +102,12 @@ namespace Bam.Data
             else if (type.Equals("varbinary"))
             {
                 type = "BLOB";
+                max = "";
+            }
+            else if (type.Equals("text"))
+            {
+                // unbounded text ([TextColumn], bam.generators#44); TEXT caps at 64 KB
+                type = "LONGTEXT";
                 max = "";
             }
 

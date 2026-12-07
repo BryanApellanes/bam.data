@@ -21,6 +21,11 @@ namespace Bam.Data
             return string.Format(KeyColumnFormat, GetColumnDefinition(keyColumn));
         }
 
+        /// <summary>
+        /// The largest <c>VARCHAR(n)</c> SQL Server accepts.
+        /// </summary>
+        public const int VarCharCeiling = 8000;
+
         public override string GetColumnDefinition(ColumnAttribute column)
 		{
 			if ("vector".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
@@ -31,8 +36,12 @@ namespace Bam.Data
 			{
 				throw new NotSupportedException($"{this.GetType().Name} does not support uuid[] columns: declared as {column.Name}.");
 			}
-			if ("jsonb".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
+			if ("jsonb".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase) ||
+				"text".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase) ||
+				IsVarCharOver(column, VarCharCeiling))
 			{
+				// jsonb, unbounded text ([TextColumn], bam.generators#44) and a VarChar longer than VARCHAR allows are
+				// all NVARCHAR(MAX)
 				return string.Format("\"{0}\" NVARCHAR(MAX){1}{2}", column.Name, GetColumnDefaultClause(column), column.AllowNull ? "" : " NOT NULL");
 			}
 			string max = string.Format("({0})", column.MaxLength);

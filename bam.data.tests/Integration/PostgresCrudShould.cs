@@ -262,4 +262,47 @@ public class PostgresCrudShould : IntegrationTestMenuContainer
         .SoBeHappy(_ => { })
         .UnlessItFailed();
     }
+
+    [IntegrationTest]
+    public void StoreTextLongerThan4000Characters()
+    {
+        PostgresDatabase db = SetupDb();
+
+        After.Setup(reg => reg.Set<IDatabase>(db))
+        .When<IDatabase>("stores and reads back 10,000 characters in a Text column (bam.generators#44)", (database, reg) =>
+        {
+            NpgsqlSqlStringBuilder builder = new NpgsqlSqlStringBuilder();
+            string column = builder.GetColumnDefinition(new ColumnAttribute { Name = "StackTrace", DbDataType = "Text", MaxLength = "", AllowNull = true });
+            string longText = new string('x', 10000);
+            using NpgsqlConnection conn = new NpgsqlConnection(db.ConnectionString);
+            conn.Open();
+            using (NpgsqlCommand create = new NpgsqlCommand($"DROP TABLE IF EXISTS TextColumnProbe; CREATE TABLE TextColumnProbe ({column})", conn))
+            {
+                create.ExecuteNonQuery();
+            }
+            using (NpgsqlCommand insert = new NpgsqlCommand("INSERT INTO TextColumnProbe (\"StackTrace\") VALUES (@value)", conn))
+            {
+                insert.Parameters.AddWithValue("value", longText);
+                insert.ExecuteNonQuery();
+            }
+            using NpgsqlCommand read = new NpgsqlCommand("SELECT \"StackTrace\", (SELECT data_type FROM information_schema.columns WHERE table_name = 'textcolumnprobe' AND column_name = 'StackTrace') FROM TextColumnProbe", conn);
+            using NpgsqlDataReader reader = read.ExecuteReader();
+            reader.Read();
+            TextProbeOutcome outcome = new TextProbeOutcome(reader.GetString(0).Length, reader.GetString(1));
+            reader.Close();
+            using NpgsqlCommand drop = new NpgsqlCommand("DROP TABLE TextColumnProbe", conn);
+            drop.ExecuteNonQuery();
+            return outcome;
+        })
+        .TheTest
+        .ShouldPass<TextProbeOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"the column is text ({outcome.DataType})", outcome.DataType == "text");
+            because.ItsTrue($"all 10,000 characters come back ({outcome.Length})", outcome.Length == 10000);
+        })
+        .SoBeHappy(_ => { })
+        .UnlessItFailed();
+    }
+
+    private sealed record TextProbeOutcome(int Length, string DataType);
 }
