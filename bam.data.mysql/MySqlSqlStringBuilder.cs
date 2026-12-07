@@ -47,6 +47,13 @@ namespace Bam.Data
             return string.Format("{0} AUTO_INCREMENT PRIMARY KEY ", GetColumnDefinition(keyColumn));
         }
 
+        /// <summary>
+        /// The largest <c>VARCHAR(n)</c>, in characters, that fits MySQL's 65,535-byte limit in utf8mb4 (4 bytes a
+        /// character). A longer VarChar is rendered as unbounded text (bam.generators#44). The limit is per row, so a
+        /// table with several long VarChar columns can still exceed it.
+        /// </summary>
+        public const int VarCharCeiling = 16383;
+
         public override string GetColumnDefinition(ColumnAttribute column)
         {
             if ("vector".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
@@ -69,7 +76,7 @@ namespace Bam.Data
                 return string.Format("{0} JSON{1}{2}", column.Name, jsonDefault, column.AllowNull ? "" : " NOT NULL");
             }
             string max = string.Format("({0})", column.MaxLength);
-            string type = column.DbDataType.ToLowerInvariant();
+            string type = IsVarCharOver(column, VarCharCeiling) ? "text" : column.DbDataType.ToLowerInvariant();
 
             if (type.Equals("bigint") ||
                 type.Equals("int") ||

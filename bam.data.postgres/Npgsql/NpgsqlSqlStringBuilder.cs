@@ -122,10 +122,16 @@ namespace Bam.Data
             return $"{GetColumnDefinition(key)} PRIMARY KEY ";
         }
 
+        /// <summary>
+        /// The largest <c>varchar(n)</c> PostgreSQL accepts. A longer VarChar is rendered as <c>text</c>
+        /// (bam.generators#44).
+        /// </summary>
+        public const int VarCharCeiling = 10485760;
+
         public override string GetColumnDefinition(ColumnAttribute column)
         {
             string max = $"({column.MaxLength})";
-            string type = column.DbDataType.ToLowerInvariant();
+            string type = IsVarCharOver(column, VarCharCeiling) ? "text" : column.DbDataType.ToLowerInvariant();
 
             if (type.Equals("bigint"))
             {

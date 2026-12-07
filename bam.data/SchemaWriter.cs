@@ -12,6 +12,22 @@ namespace Bam.Data
     /// </summary>
     public abstract class SchemaWriter: SqlStringBuilder
     {
+        /// <summary>
+        /// Gets whether the column is a <c>VarChar</c> declared longer than the provider's largest bounded string
+        /// (bam.generators#44). Writers render such a column as their unbounded text type, as they do <c>Text</c>,
+        /// rather than emit DDL the database refuses; the column then holds at least the declared length but no longer
+        /// enforces it.
+        /// </summary>
+        /// <param name="column">The column.</param>
+        /// <param name="ceiling">The provider's largest bounded string length, in characters.</param>
+        /// <returns>True when the declared length is over <paramref name="ceiling"/>.</returns>
+        protected static bool IsVarCharOver(ColumnAttribute column, int ceiling)
+        {
+            return "varchar".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(column.MaxLength, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int length)
+                && length > ceiling;
+        }
+
         public SchemaWriter()
         {
             KeyColumnFormat = "{0} IDENTITY (1,1) PRIMARY KEY";

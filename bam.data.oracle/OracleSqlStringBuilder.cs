@@ -192,6 +192,11 @@ namespace Bam.Data
         {
             return string.Format(KeyColumnFormat, keyColumn.Name); 
         }
+        /// <summary>
+        /// The largest <c>VARCHAR2(n)</c> Oracle accepts with the default <c>MAX_STRING_SIZE = STANDARD</c>.
+        /// </summary>
+        public const int VarCharCeiling = 4000;
+
         public override string GetColumnDefinition(ColumnAttribute column)
         {
 			if ("vector".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
@@ -202,8 +207,9 @@ namespace Bam.Data
 			{
 				throw new NotSupportedException($"{this.GetType().Name} does not support uuid[] columns: declared as {column.Name}.");
 			}
-			if ("jsonb".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase))
+			if ("jsonb".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase) || IsVarCharOver(column, VarCharCeiling))
 			{
+				// jsonb, and a VarChar longer than VARCHAR2 allows (bam.generators#44), are CLOB
 				return string.Format("{0} CLOB{1}{2}", GetFirstThirtyCharacters(column.Name), GetColumnDefaultClause(column), column.AllowNull ? "" : " NOT NULL");
 			}
 			string type = GetType(column);

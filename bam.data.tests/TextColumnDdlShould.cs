@@ -67,6 +67,41 @@ public class TextColumnDdlShould : UnitTestMenuContainer
         .UnlessItFailed();
     }
 
+    [UnitTest]
+    public void RenderAVarCharOverTheProvidersCeilingAsUnboundedText()
+    {
+        When.A<TextColumnDdlShould>("renders VarChar(16000), VarChar(20000) and each provider's largest VarChar",
+            () => this,
+            _ => new DdlOutcome(new[]
+            {
+                new MsSqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("16000")),
+                new OracleSqlStringBuilder().GetColumnDefinition(VarCharColumn("16000")),
+                new FirebirdSqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("16000")),
+                new MySqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("20000")),
+                new MsSqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("8000")),
+                new OracleSqlStringBuilder().GetColumnDefinition(VarCharColumn("4000")),
+                new FirebirdSqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("8191")),
+                new MySqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("16383")),
+                new NpgsqlSqlStringBuilder().GetColumnDefinition(VarCharColumn("10485761")),
+            }))
+        .TheTest
+        .ShouldPass<DdlOutcome>((because, outcome) =>
+        {
+            string[] d = outcome.Definitions;
+            because.ItsTrue($"SQL Server: over 8000 is NVARCHAR(MAX) ({d[0]})", d[0].Contains("NVARCHAR(MAX)"));
+            because.ItsTrue($"Oracle: over 4000 is CLOB ({d[1]})", d[1].Contains(" CLOB"));
+            because.ItsTrue($"Firebird: over 8191 is BLOB SUB_TYPE TEXT ({d[2]})", d[2].Contains("BLOB SUB_TYPE TEXT"));
+            because.ItsTrue($"MySQL: over 16383 is LONGTEXT ({d[3]})", d[3].Contains("LONGTEXT"));
+            because.ItsTrue($"SQL Server keeps VarChar(8000) ({d[4]})", d[4].Contains("VarChar(8000)"));
+            because.ItsTrue($"Oracle keeps VARCHAR2(4000) ({d[5]})", d[5].Contains("VARCHAR2(4000)"));
+            because.ItsTrue($"Firebird keeps VARCHAR(8191) ({d[6]})", d[6].Contains("(8191)") && !d[6].Contains("BLOB"));
+            because.ItsTrue($"MySQL keeps VARCHAR(16383) ({d[7]})", d[7].Contains("(16383)") && !d[7].Contains("LONGTEXT"));
+            because.ItsTrue($"PostgreSQL: over 10485760 is text ({d[8]})", d[8].Contains(" text") && !d[8].Contains("("));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
     private static ColumnAttribute TextColumn() => new ColumnAttribute { Name = "StackTrace", DbDataType = "Text", MaxLength = "", AllowNull = true };
 
     private static ColumnAttribute VarCharColumn(string maxLength) => new ColumnAttribute { Name = "Summary", DbDataType = "VarChar", MaxLength = maxLength, AllowNull = true };
