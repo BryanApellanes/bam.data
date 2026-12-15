@@ -323,33 +323,90 @@ namespace Bam.Data
 
         public virtual ISqlStringBuilder Select(Type daoType, params string[] columns)
         {
-            List<string> goodColumns = ColumnAttribute.GetColumns(daoType).Select(c => c.Name).ToList();
-            foreach (string column in columns)
-            {
-                if (!SelectStar && !goodColumns.Contains(column))
-                {
-                    throw new InvalidOperationException(string.Format("Invalid column specified {0}", ColumnNameFormatter(column)));
-                }
-            }
-
-            return Select(Dao.TableName(daoType),
-                columns.ToDelimited(c => ColumnNameFormatter(c)));
+            return Select(Dao.TableName(daoType), NamedColumnExpressions(daoType, columns));
         }
         
 
         public virtual ISqlStringBuilder Select<T>(params string[] columns)
         {
-            List<string> goodColumns = ColumnAttribute.GetColumns(typeof(T)).Select(c => c.Name).ToList();
+            return Select(Dao.TableName(typeof(T)), NamedColumnExpressions(typeof(T), columns));
+        }
+
+        /// <summary>
+        /// Select Top [topCount] of only <paramref name="columns"/> and the key column (bam.data#73), so a caller can
+        /// list rows without reading their large columns. A Dao read from the result reads every column it left out as it
+        /// reads a null (an empty string for text, null for a nullable number) and reports
+        /// <see cref="Dao.IsPartiallyLoaded"/>. Saving it writes only the values set on it, and never mints a new Uuid for
+        /// it; <see cref="Dao.Undo"/> restores only the columns it read; <see cref="Dao.Undelete"/> refuses it, since it
+        /// would re-insert the omitted columns empty. No columns selects every column, the same as
+        /// <see cref="SelectTop{T}(int)"/>.
+        /// </summary>
+        /// <typeparam name="T">The Dao type.</typeparam>
+        /// <param name="topCount">The most rows to return.</param>
+        /// <param name="columns">The columns to read, by column name.</param>
+        /// <returns>This builder.</returns>
+        /// <exception cref="InvalidOperationException">A name is not a column of <typeparamref name="T"/>.</exception>
+        public virtual ISqlStringBuilder SelectTop<T>(int topCount, params string[] columns) where T : IDao, new()
+        {
+            if (columns is null || columns.Length == 0)
+            {
+                return SelectTop<T>(topCount);
+            }
+
+            return SelectTop(topCount, Dao.TableName(typeof(T)), ProjectedColumnExpressions(typeof(T), columns));
+        }
+
+        /// <summary>
+        /// The select-list expressions for <paramref name="columns"/> of <paramref name="daoType"/>, in the order given,
+        /// each through <see cref="GetSelectColumnExpression"/> so a provider's adaptation applies. Names are checked
+        /// unless <see cref="SelectStar"/> is set, as before; a name that isn't a column is then formatted as given.
+        /// </summary>
+        private string NamedColumnExpressions(Type daoType, string[] columns)
+        {
+            Dictionary<string, ColumnAttribute> known = ColumnsByName(daoType);
             foreach (string column in columns)
             {
-                if (!SelectStar && !goodColumns.Contains(column))
+                if (!SelectStar && (column is null || !known.ContainsKey(column)))
                 {
-					throw new InvalidOperationException(string.Format("Invalid column specified {0}", ColumnNameFormatter(column)));
+                    throw new InvalidOperationException(string.Format("Invalid column specified {0}", ColumnNameFormatter(column ?? "null")));
                 }
             }
 
-            return Select(Dao.TableName(typeof(T)),
-                columns.ToDelimited(c => ColumnNameFormatter(c)));
+            return columns.ToDelimited(c => c is not null && known.TryGetValue(c, out ColumnAttribute? column) ? GetSelectColumnExpression(column) : ColumnNameFormatter(c!));
+        }
+
+        /// <summary>
+        /// The select-list expressions for the key column and <paramref name="columns"/> of <paramref name="daoType"/>, in
+        /// declaration order and each once, through <see cref="GetSelectColumnExpression"/>. Every name must be a column.
+        /// </summary>
+        private string ProjectedColumnExpressions(Type daoType, string[] columns)
+        {
+            Dictionary<string, ColumnAttribute> known = ColumnsByName(daoType);
+            foreach (string column in columns)
+            {
+                if (column is null || !known.ContainsKey(column))
+                {
+                    throw new InvalidOperationException(string.Format("Invalid column specified {0}", ColumnNameFormatter(column ?? "null")));
+                }
+            }
+
+            string keyColumn = Dao.GetKeyColumnName(daoType);
+            HashSet<string> wanted = new HashSet<string>(columns, StringComparer.Ordinal) { keyColumn };
+            return ColumnAttribute.GetColumns(daoType)
+                .Where(c => wanted.Remove(c.Name))
+                .ToArray()
+                .ToDelimited<ColumnAttribute>(c => GetSelectColumnExpression(c));
+        }
+
+        private static Dictionary<string, ColumnAttribute> ColumnsByName(Type daoType)
+        {
+            Dictionary<string, ColumnAttribute> byName = new Dictionary<string, ColumnAttribute>(StringComparer.Ordinal);
+            foreach (ColumnAttribute column in ColumnAttribute.GetColumns(daoType))
+            {
+                byName.TryAdd(column.Name, column);
+            }
+
+            return byName;
         }
 
         /// <summary>

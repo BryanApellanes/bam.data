@@ -55,10 +55,21 @@ namespace Bam.Data
             }
         }
 
+        /// <summary>
+        /// Records a delete inside the transaction so a rollback can re-insert the row. A Dao read with
+        /// some columns left out (bam.data#73) can't be re-inserted whole, so its delete is refused here,
+        /// before the delete runs, rather than leaving a rollback that would fail partway.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The Dao is partially loaded.</exception>
         protected void DaoBeforeDeleteAny(IDatabase db, IDao dao)
         {
             if (db == this.Database)
             {
+                if (dao is Dao partial && partial.IsPartiallyLoaded)
+                {
+                    throw new InvalidOperationException($"{dao.GetType().Name} was read with only some of its columns, so a transaction couldn't restore it if rolled back; read it with every column before deleting it in a transaction.");
+                }
+
                 _toUndelete.Add(dao); 
             }
         }
@@ -134,14 +145,22 @@ namespace Bam.Data
 
         public void Dispose()
         {
-            if (!WasCommitted)
+            try
             {
-                this.Rollback();
+                if (!WasCommitted)
+                {
+                    this.Rollback();
+                }
             }
-
-            Dao.BeforeDeleteAny -= DaoBeforeDeleteAny;
-            Dao.BeforeCommitAny -= DaoBeforeCommitAny;
-            this.OnDisposed();
+            finally
+            {
+                // Whatever a rollback throws, stop listening to every Dao and let Db.BeginTransaction restore the
+                // connection's database, so one failed rollback doesn't leave the transaction's handlers and
+                // database in place for the rest of the process.
+                Dao.BeforeDeleteAny -= DaoBeforeDeleteAny;
+                Dao.BeforeCommitAny -= DaoBeforeCommitAny;
+                this.OnDisposed();
+            }
         }
 
         #endregion

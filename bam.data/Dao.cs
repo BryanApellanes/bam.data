@@ -1037,6 +1037,9 @@ namespace Bam.Data
         /// <summary>
         /// Undo any changes that have been made to the current instance
         /// since it was loaded.  This method will write to the database.
+        /// Only the columns that were loaded are restored: a Dao read with some columns left out
+        /// (SelectTop with columns, bam.data#73) never knew their values, so it leaves them as stored
+        /// and drops any change made to them since.
         /// </summary>
         /// <param name="db"></param>
         public virtual void Undo(IDatabase? db = null!)
@@ -1051,6 +1054,12 @@ namespace Bam.Data
             ColumnAttribute[] columns = Db.GetColumns(thisType);
             foreach (ColumnAttribute col in columns)
             {
+                if (!IsColumnLoaded(col.Name))
+                {
+                    this.NewValues.Remove(col.Name);
+                    continue;
+                }
+
                 this.SetValue(col.Name, this.GetOriginalValue(col.Name));
             }
             AssignValue[] values = GetNewAssignValues();
@@ -1065,12 +1074,19 @@ namespace Bam.Data
         /// Re-insert the current instance after it has been deleted.
         /// </summary>
         /// <param name="db"></param>
+        /// <exception cref="InvalidOperationException">The instance was read with some columns left out
+        /// (bam.data#73): re-inserting it would store those columns empty, so it is refused.</exception>
         public virtual void Undelete(IDatabase? db = null!)
         {
             Type thisType = this.GetType();
             if (db == null)
             {
                 db = Database;
+            }
+
+            if (IsPartiallyLoaded)
+            {
+                throw new InvalidOperationException($"{thisType.Name} was read with only some of its columns, so it can't be re-inserted whole; read it with every column first.");
             }
 
             this.IsNew = true;
@@ -1543,7 +1559,27 @@ namespace Bam.Data
         /// current Dao instance have been set
         /// since its instanciation.
         /// </summary>
+        [Exclude]
         public bool HasNewValues => NewValues.Count > 0;
+
+        /// <summary>
+        /// Gets whether this instance was read with some of its columns left out (SelectTop with columns,
+        /// bam.data#73): those read as a null would, but the database still holds their values.
+        /// </summary>
+        [Exclude]
+        public bool IsPartiallyLoaded => !IsNew && Db.GetColumns(GetType()).Any(c => !IsColumnLoaded(c.Name));
+
+        /// <summary>
+        /// Whether <paramref name="columnName"/>'s stored value was read into this instance: true for a new
+        /// instance, an instance with no row, the key column, or a column the read selected.
+        /// </summary>
+        protected internal bool IsColumnLoaded(string columnName)
+        {
+            return IsNew
+                || DataRow == null
+                || DataRow.Table.Columns.Contains(columnName)
+                || columnName.Equals(KeyColumnName);
+        }
 
         protected internal Dictionary<string, object> NewValues
         {
@@ -1920,12 +1956,20 @@ namespace Bam.Data
         }
 
         /// <summary>
-        /// Sets the Uuid property to a new GUID if the property exists and is currently empty.
+        /// Sets the Uuid property to a new GUID if the property exists and is currently empty. A stored
+        /// instance read without its Uuid column (SelectTop with columns, bam.data#73) reads it empty but
+        /// has one in the database, so it is left alone.
         /// </summary>
         public void SetUuid()
         {
             if (HasUuidProperty(out PropertyInfo uuid))
             {
+                string uuidColumn = uuid.GetCustomAttribute<ColumnAttribute>()?.Name ?? uuid.Name;
+                if (!IsNew && !IsColumnLoaded(uuidColumn))
+                {
+                    return;
+                }
+
                 string? currentUuid = (string?)uuid.GetValue(this);
                 if (string.IsNullOrEmpty(currentUuid))
                 {
