@@ -108,6 +108,22 @@ namespace Bam.Data
             return this;
         }
 
+        /// <summary>
+        /// Select Top [count] of only <paramref name="columns"/> and the key column, as a result
+        /// <see cref="Results"/> can read back (bam.data#73).
+        /// </summary>
+        public override ISqlStringBuilder SelectTop<T>(int count, params string[] columns)
+        {
+            if (columns is null || columns.Length == 0)
+            {
+                return SelectTop<T>(count);
+            }
+
+            _results.Add(new SelectResult());
+            base.SelectTop<T>(count, columns);
+            return this;
+        }
+
         public IQuerySetResults Results => new QuerySetResults(_results, Database);
 
         public IDatabase Database { get; set; } = null!;
