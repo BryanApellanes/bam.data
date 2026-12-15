@@ -80,7 +80,7 @@ namespace Bam.Data
             {
                 Name = connectionName,
                 ProviderName = SQLiteRegistrar.SQLiteFactoryAssemblyQualifiedName(),
-                ConnectionString = $"Data Source={dbFile};Version=3;"
+                ConnectionString = Bam.Data.SQLite.SQLiteDatabase.ConnectionStringFor(dbFile)
             };
             FileInfo dbFileInfo = new FileInfo(dbFile);
             if (!dbFileInfo.Directory!.Exists)

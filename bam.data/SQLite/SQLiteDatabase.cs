@@ -15,6 +15,23 @@ namespace Bam.Data.SQLite
     /// </summary>
     public class SQLiteDatabase : Database, IHasConnectionStringResolver
     {
+        /// <summary>
+        /// How long, in milliseconds, SQLite's busy handler waits per attempt for another connection's lock
+        /// (bam.data#77). System.Data.SQLite retries on top of it, so this is not an overall ceiling: a read held off by a
+        /// writer was observed to give up with "database is locked" only after about 30 s. Without it the provider's
+        /// own retry gives up after roughly 0.5 s, so a read that overlaps a longer write fails.
+        /// </summary>
+        public const int BusyTimeoutMilliseconds = 5000;
+
+        /// <summary>
+        /// The connection string for the SQLite file at <paramref name="databaseFilePath"/>, the one source every
+        /// bam.data SQLite connection string comes from, carrying <see cref="BusyTimeoutMilliseconds"/>.
+        /// </summary>
+        /// <param name="databaseFilePath">The database file's path.</param>
+        /// <returns>The connection string.</returns>
+        public static string ConnectionStringFor(string databaseFilePath) =>
+            $"Data Source={databaseFilePath};Version=3;BusyTimeout={BusyTimeoutMilliseconds};";
+
         static SQLiteDatabase()
         {
         }
@@ -145,7 +162,7 @@ namespace Bam.Data.SQLite
             string sqliteDatabaseFilePath = sqliteDatabaseFile.FullName;
             return new SQLiteDatabase
             {
-                ConnectionString = $"Data Source={sqliteDatabaseFilePath};Version=3;"
+                ConnectionString = ConnectionStringFor(sqliteDatabaseFilePath)
             };
         }
         
