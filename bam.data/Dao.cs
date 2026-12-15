@@ -1559,12 +1559,14 @@ namespace Bam.Data
         /// current Dao instance have been set
         /// since its instanciation.
         /// </summary>
+        [Exclude]
         public bool HasNewValues => NewValues.Count > 0;
 
         /// <summary>
         /// Gets whether this instance was read with some of its columns left out (SelectTop with columns,
         /// bam.data#73): those read as a null would, but the database still holds their values.
         /// </summary>
+        [Exclude]
         public bool IsPartiallyLoaded => !IsNew && Db.GetColumns(GetType()).Any(c => !IsColumnLoaded(c.Name));
 
         /// <summary>

@@ -193,6 +193,79 @@ public class ProjectedTopShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void RefuseToDeleteAProjectedRowInsideATransaction()
+    {
+        SQLiteDatabase db = SetupDb();
+        When.A<SQLiteDatabase>("renames bravo and tries to delete a projected alpha in a transaction, then rolls it back",
+            db,
+            database =>
+            {
+                ulong bravoId = TestItem.TopProjected(1, c => c.Name == "bravo", null, database, "Name").Single().Id!.Value;
+                bool refused = false;
+                IDatabase restored;
+                IDaoTransaction tx = Db.BeginTransaction(database);
+                try
+                {
+                    TestItem bravo = TestItem.GetById(bravoId, tx.Database)!;
+                    bravo.Name = "bravo-renamed";
+                    bravo.Save(tx.Database);
+
+                    TestItem projected = TestItem.TopProjected(1, c => c.Name == "alpha", null, tx.Database, "Name").Single();
+                    try
+                    {
+                        projected.Delete(tx.Database);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        refused = true;
+                    }
+                }
+                finally
+                {
+                    tx.Dispose();
+                }
+
+                restored = Db.For(database.ConnectionName!);
+                string[] names = TestItem.LoadAll(database).Select(i => i.Name ?? string.Empty).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                return new TransactionOutcome(refused, names, ReferenceEquals(restored, database));
+            })
+        .TheTest
+        .ShouldPass<TransactionOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue("deleting a projected row inside a transaction is refused before it runs", outcome.Refused);
+            because.ItsTrue($"the row survives and the full row's update is rolled back ({string.Join(",", outcome.Names)})", outcome.Names.SequenceEqual(new[] { "alpha", "bravo", "charlie" }));
+            because.ItsTrue("and disposing the transaction restores the connection's database", outcome.DatabaseRestored);
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void CapAProjectionOnEveryProvider()
+    {
+        When.A<MySqlSqlStringBuilder>("renders a projected Top on MySQL, MSSQL, Oracle and Firebird",
+            new MySqlSqlStringBuilder(),
+            mysql => new[]
+            {
+                mysql.SelectTop<TestItem>(3, "Name").ToString()!,
+                new MsSqlSqlStringBuilder().SelectTop<TestItem>(3, "Name").ToString()!,
+                new OracleSqlStringBuilder().SelectTop<TestItem>(3, "Name").ToString()!,
+                new FirebirdSqlSqlStringBuilder().SelectTop<TestItem>(3, "Name").ToString()!,
+            })
+        .TheTest
+        .ShouldPass<string[]>((because, _, sql) =>
+        {
+            because.ItsTrue($"MySQL ends with LIMIT ({sql[0]})", sql[0].TrimEnd().EndsWith("LIMIT 3", StringComparison.Ordinal));
+            because.ItsTrue($"MSSQL renders TOP ({sql[1]})", sql[1].Contains("SELECT TOP 3 ", StringComparison.Ordinal));
+            because.ItsTrue($"Oracle ends with FETCH FIRST ({sql[2]})", sql[2].TrimEnd().EndsWith("FETCH FIRST 3 ROWS ONLY", StringComparison.Ordinal));
+            because.ItsTrue($"Firebird renders FIRST ({sql[3]})", sql[3].StartsWith("SELECT FIRST 3 ", StringComparison.Ordinal));
+            because.ItsTrue("none reads a column it wasn't asked for", sql.All(s => !s.Contains("Description", StringComparison.Ordinal) && !s.Contains("Quantity", StringComparison.Ordinal)));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void RefuseAColumnTheDaoDoesNotHave()
     {
         When.A<SQLiteSqlStringBuilder>("projects a column TestItem doesn't have, and a null name",
@@ -261,6 +334,8 @@ public class ProjectedTopShould : UnitTestMenuContainer
     private sealed record UuidOutcome(string AlphaBefore, string AlphaAfter, string? AlphaNotes, string BravoBefore, string BravoAfter, bool ProjectedIsPartial, bool WholeIsPartial);
 
     private sealed record UndeleteOutcome(bool Refused, int Rows);
+
+    private sealed record TransactionOutcome(bool Refused, string[] Names, bool DatabaseRestored);
 
     private sealed record RenderOutcome(string Sqlite, string Postgres, string Everything, string Whole);
 }
