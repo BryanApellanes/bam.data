@@ -16,7 +16,7 @@ public class SqliteBusyTimeoutShould : UnitTestMenuContainer
     public void WaitForAnotherConnectionsWriteInsteadOfFailing()
     {
         SQLiteDatabase db = new SQLiteDatabase(TempDirectory(), "BusyTest");
-        When.A<SQLiteDatabase>("reads while another connection holds an exclusive write lock it releases after 400 ms",
+        When.A<SQLiteDatabase>("reads while another connection holds an exclusive write lock it releases after 1500 ms",
             db,
             database =>
             {
@@ -35,7 +35,7 @@ public class SqliteBusyTimeoutShould : UnitTestMenuContainer
                     // queued behind it for seconds.
                     Thread release = new Thread(() =>
                     {
-                        Thread.Sleep(400);
+                        Thread.Sleep(1500);
                         using SQLiteCommand commit = new SQLiteCommand("COMMIT", locker);
                         commit.ExecuteNonQuery();
                     });
@@ -67,8 +67,7 @@ public class SqliteBusyTimeoutShould : UnitTestMenuContainer
         .ShouldPass<BusyOutcome>((because, _, outcome) =>
         {
             because.ItsTrue($"the read doesn't fail with a lock error ({outcome.Error})", outcome.Error is null);
-            because.ItsTrue($"it waited for the writer, and no longer than the timeout ({outcome.WaitedMs} ms)",
-                outcome.WaitedMs >= 300 && outcome.WaitedMs < SQLiteDatabase.BusyTimeoutMilliseconds);
+            because.ItsTrue($"it waited for the writer to commit ({outcome.WaitedMs} ms)", outcome.WaitedMs >= 1400);
             because.ItsTrue($"and then read the committed rows ({string.Join(",", outcome.Names)})", outcome.Names.SequenceEqual(new[] { "before", "during" }));
             because.ItsTrue($"the connection string carries the busy timeout ({outcome.ConnectionString})",
                 outcome.ConnectionString.Contains($"BusyTimeout={SQLiteDatabase.BusyTimeoutMilliseconds}", StringComparison.Ordinal));

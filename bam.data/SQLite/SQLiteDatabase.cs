@@ -16,9 +16,10 @@ namespace Bam.Data.SQLite
     public class SQLiteDatabase : Database, IHasConnectionStringResolver
     {
         /// <summary>
-        /// How long, in milliseconds, a connection waits for another connection's lock before SQLite reports
-        /// "database is locked" (bam.data#77). Without it System.Data.SQLite waits not at all, so a read that overlaps
-        /// any write fails at once.
+        /// How long, in milliseconds, SQLite's busy handler waits per attempt for another connection's lock
+        /// (bam.data#77). System.Data.SQLite retries on top of it, so this is not an overall ceiling: a read held off by a
+        /// writer was observed to give up with "database is locked" only after about 30 s. Without it the provider's
+        /// own retry gives up after roughly 0.5 s, so a read that overlaps a longer write fails.
         /// </summary>
         public const int BusyTimeoutMilliseconds = 5000;
 
