@@ -96,6 +96,103 @@ public class ProjectedTopShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void KeepTheUuidOfAProjectedRowWhetherOrNotItChanged()
+    {
+        SQLiteDatabase db = SetupDb();
+        db.TryEnsureSchema<ProjectionUuidItem>();
+        When.A<SQLiteDatabase>("reads two Uuid-bearing rows without their Uuid, saves one changed and one unchanged, and reloads both",
+            db,
+            database =>
+            {
+                ProjectionUuidItem alpha = new ProjectionUuidItem { Name = "alpha", Notes = "alpha notes" };
+                alpha.Save(database);
+                ProjectionUuidItem bravo = new ProjectionUuidItem { Name = "bravo", Notes = "bravo notes" };
+                bravo.Save(database);
+                string alphaUuid = ProjectionUuidItem.Read(database, "alpha").Uuid;
+                string bravoUuid = ProjectionUuidItem.Read(database, "bravo").Uuid;
+
+                ProjectionUuidItem changed = ProjectionUuidItem.Read(database, "alpha", "Name");
+                changed.Name = "alpha-renamed";
+                changed.Save(database);
+                ProjectionUuidItem unchanged = ProjectionUuidItem.Read(database, "bravo", "Name");
+                unchanged.Save(database);
+
+                ProjectionUuidItem alphaAfter = ProjectionUuidItem.Read(database, "alpha-renamed");
+                ProjectionUuidItem bravoAfter = ProjectionUuidItem.Read(database, "bravo");
+                return new UuidOutcome(alphaUuid, alphaAfter.Uuid, alphaAfter.Notes, bravoUuid, bravoAfter.Uuid, changed.IsPartiallyLoaded, alphaAfter.IsPartiallyLoaded);
+            })
+        .TheTest
+        .ShouldPass<UuidOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"each row got a Uuid when inserted ({outcome.AlphaBefore}, {outcome.BravoBefore})", Guid.TryParse(outcome.AlphaBefore, out Guid alphaGuid) && Guid.TryParse(outcome.BravoBefore, out Guid bravoGuid));
+            because.ItsTrue($"a changed projected row keeps its Uuid ({outcome.AlphaAfter})", outcome.AlphaAfter == outcome.AlphaBefore);
+            because.ItsTrue($"and its other omitted column ({outcome.AlphaNotes})", outcome.AlphaNotes == "alpha notes");
+            because.ItsTrue($"an unchanged projected row keeps its Uuid too ({outcome.BravoAfter})", outcome.BravoAfter == outcome.BravoBefore);
+            because.ItsTrue("a projected row reports itself partially loaded, a whole one doesn't", outcome.ProjectedIsPartial && !outcome.WholeIsPartial);
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void RestoreOnlyTheLoadedColumnsOnUndo()
+    {
+        SQLiteDatabase db = SetupDb();
+        When.A<SQLiteDatabase>("saves a renamed projected row, then undoes it, as DaoTransaction.Rollback does",
+            db,
+            database =>
+            {
+                TestItem projected = TestItem.TopProjected(1, c => c.Name == "alpha", null, database, "Name").Single();
+                projected.Name = "renamed";
+                projected.Save(database);
+                projected.Undo(database);
+                TestItem reloaded = TestItem.GetById(projected.Id!.Value, database)!;
+                return new SaveOutcome(reloaded.Name ?? string.Empty, reloaded.Description, reloaded.Quantity, TestItem.LoadAll(database).Count);
+            })
+        .TheTest
+        .ShouldPass<SaveOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"the loaded column is restored ({outcome.Name})", outcome.Name == "alpha");
+            because.ItsTrue($"the omitted columns keep their stored values ({outcome.Description}, {outcome.Quantity})", outcome.Description == "long text for alpha" && outcome.Quantity == 5);
+            because.ItsTrue($"no row was added ({outcome.Rows})", outcome.Rows == 3);
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void RefuseToUndeleteAProjectedRow()
+    {
+        SQLiteDatabase db = SetupDb();
+        When.A<SQLiteDatabase>("deletes alpha through a projected read and tries to undelete it",
+            db,
+            database =>
+            {
+                TestItem projected = TestItem.TopProjected(1, c => c.Name == "alpha", null, database, "Name").Single();
+                projected.Delete(database);
+                bool refused = false;
+                try
+                {
+                    projected.Undelete(database);
+                }
+                catch (InvalidOperationException)
+                {
+                    refused = true;
+                }
+
+                return new UndeleteOutcome(refused, TestItem.LoadAll(database).Count);
+            })
+        .TheTest
+        .ShouldPass<UndeleteOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue("re-inserting a row read without some columns is refused, since it would store them empty", outcome.Refused);
+            because.ItsTrue($"and nothing is re-inserted ({outcome.Rows})", outcome.Rows == 2);
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void RefuseAColumnTheDaoDoesNotHave()
     {
         When.A<SQLiteSqlStringBuilder>("projects a column TestItem doesn't have, and a null name",
@@ -160,6 +257,10 @@ public class ProjectedTopShould : UnitTestMenuContainer
     private sealed record ProjectionOutcome(string[] Names, bool KeysRead, bool DescriptionsEmpty, bool QuantitiesNull, bool OmittedNotRead);
 
     private sealed record SaveOutcome(string Name, string? Description, int? Quantity, int Rows);
+
+    private sealed record UuidOutcome(string AlphaBefore, string AlphaAfter, string? AlphaNotes, string BravoBefore, string BravoAfter, bool ProjectedIsPartial, bool WholeIsPartial);
+
+    private sealed record UndeleteOutcome(bool Refused, int Rows);
 
     private sealed record RenderOutcome(string Sqlite, string Postgres, string Everything, string Whole);
 }
