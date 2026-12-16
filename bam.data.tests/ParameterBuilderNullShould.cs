@@ -8,8 +8,8 @@ namespace Bam.Tests;
 /// bam.data#84: the MySQL, Oracle, Firebird and SQL Server parameter builders bind a null value as SQL NULL
 /// (<see cref="DBNull.Value"/>) from either overload, as bam.data#81 made the Npgsql builder do. ADO.NET providers read a
 /// parameter whose <c>Value</c> is null as "not supplied", not as NULL. Of the three builders changed, MySQL needed it: its
-/// parameter kept the null. FbParameter already turns a null into DBNull.Value itself, and ODP.NET treats a null Value as
-/// NULL; the builders now say so explicitly either way.
+/// parameter kept the null. FbParameter already turns a null into DBNull.Value itself, and ODP.NET stores DBNull.Value as
+/// null, so it binds the two alike; the builders now say so explicitly either way.
 /// </summary>
 [UnitTestMenu("Parameter builders' null binding should")]
 public class ParameterBuilderNullShould : UnitTestMenuContainer
@@ -23,8 +23,8 @@ public class ParameterBuilderNullShould : UnitTestMenuContainer
     [UnitTest]
     public void BindNullAsDbNullOnOracle()
     {
-        // ODP.NET normalizes the stored value: OracleParameter.Value reads DBNull.Value back as null, and ODP.NET binds a
-        // null Value as NULL. So the builder's DBNull.Value can't be observed here; the assertion accepts either form.
+        // ODP.NET normalizes the stored value: OracleParameter.Value reads DBNull.Value back as null, so ODP.NET
+        // binds a null and DBNull.Value alike. So the builder's DBNull.Value can't be observed here; the assertion accepts either form.
         AssertNullBinding("Oracle", new OracleParameterBuilder(), ":", value => value == null || value == DBNull.Value);
     }
 
