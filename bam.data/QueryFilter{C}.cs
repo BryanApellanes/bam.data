@@ -382,27 +382,30 @@ namespace Bam.Data
         }
 
 
+        // The relational ulong operators bind the value the way == and In do (bam.data#86): mapped to long for a plain
+        // column, as ulong columns are stored, and raw for a key or foreign-key column. Mapping it on every column made
+        // Id > n compare against a value near long.MinValue, so it matched every row.
         public static QueryFilter<C> operator <(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<", Dao.MapUlongToLong(value)));
+            c.Add(new Comparison(c.ColumnName, "<", c.ToQueryValue(value).GetValue()));
             return c;
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, ">", Dao.MapUlongToLong(value)));
+            c.Add(new Comparison(c.ColumnName, ">", c.ToQueryValue(value).GetValue()));
             return c;
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<=", Dao.MapUlongToLong(value)));
+            c.Add(new Comparison(c.ColumnName, "<=", c.ToQueryValue(value).GetValue()));
             return c;
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, ">=", Dao.MapUlongToLong(value)));
+            c.Add(new Comparison(c.ColumnName, ">=", c.ToQueryValue(value).GetValue()));
             return c;
         }
 
