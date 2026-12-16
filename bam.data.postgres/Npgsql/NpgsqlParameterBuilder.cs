@@ -20,7 +20,7 @@ namespace Bam.Data
             {
                 return BuildJsonParameter(EnsurePrefix(name, ":"), json);
             }
-            return new NpgsqlParameter(EnsurePrefix(name, ":"), value);
+            return new NpgsqlParameter(EnsurePrefix(name, ":"), value ?? DBNull.Value);
         }
 
         public override DbParameter BuildParameter(IParameterInfo c)
@@ -44,7 +44,8 @@ namespace Bam.Data
                 return BuildJsonParameter(parameterName, json);
             }
 
-            return new NpgsqlParameter(parameterName, value);
+            // Npgsql refuses a parameter whose Value is null and that has no type; a SQL NULL is DBNull.Value (bam.data#81).
+            return new NpgsqlParameter(parameterName, value ?? DBNull.Value);
         }
 
         /// <summary>
