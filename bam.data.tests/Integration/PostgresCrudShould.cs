@@ -157,6 +157,33 @@ public class PostgresCrudShould : IntegrationTestMenuContainer
         .UnlessItFailed();
     }
 
+    /// <summary>
+    /// bam.data#83: a database built from a connection string, as bam.data.repositories' DatabaseFactory builds it,
+    /// quotes columns for Postgres, so a Where runs instead of failing with <c>syntax error at or near "["</c>.
+    /// </summary>
+    [IntegrationTest]
+    public void SearchFromADatabaseBuiltFromAConnectionString()
+    {
+        PostgresDatabase seeded = SetupDb();
+        NpgsqlDatabase fromConnectionString = new NpgsqlDatabase(seeded.ConnectionString!);
+
+        After.Setup(reg => reg.Set<IDatabase>(fromConnectionString))
+        .When<IDatabase>("searches by Name through a database built from a connection string", (database) =>
+        {
+            new TestItem(seeded) { Name = "Gamma" }.Save(seeded);
+            new TestItem(seeded) { Name = "Delta" }.Save(seeded);
+            return TestItem.Where(c => c.Name == "Gamma", database);
+        })
+        .TheTest
+        .ShouldPass(because =>
+        {
+            because.TheResult.IsNotNull()
+                .As<TestItemCollection>("has 1 match", col => col?.Count == 1);
+        })
+        .SoBeHappy(_ => { })
+        .UnlessItFailed();
+    }
+
     [IntegrationTest]
     public void SearchByExactMatch()
     {

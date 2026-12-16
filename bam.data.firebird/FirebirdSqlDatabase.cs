@@ -12,8 +12,15 @@ namespace Bam.Data.FirebirdSql
 {
     public class FirebirdSqlDatabase : Database, IHasConnectionStringResolver
     {
+        /// <summary>
+        /// How FirebirdSqlDatabase writes a column name in SQL: double-quoted; Firebird rejects the base class's [Name] form. Every constructor sets it, so a database built from a
+        /// connection string quotes columns the same way as one built from a server name (bam.data#83).
+        /// </summary>
+        public static readonly Func<ColumnAttribute, string> ProviderColumnNameProvider = c => "\"{0}\"".Format(c.Name);
+
         public FirebirdSqlDatabase()
         {
+            ColumnNameProvider = ProviderColumnNameProvider;
             ConnectionStringResolver = DefaultConnectionStringResolver.Instance;
             Register();
         }
@@ -23,7 +30,7 @@ namespace Bam.Data.FirebirdSql
 
         public FirebirdSqlDatabase(string serverName, string databaseName, string connectionName, FirebirdSqlCredentials credentials = null!)
         {
-            ColumnNameProvider = (c) => "\"{0}\"".Format(c.Name);
+            ColumnNameProvider = ProviderColumnNameProvider;
             ConnectionStringResolver = new FirebirdSqlConnectionStringResolver(serverName, databaseName, credentials);
             ConnectionName = connectionName;
             Register();
@@ -32,6 +39,8 @@ namespace Bam.Data.FirebirdSql
         public FirebirdSqlDatabase(string connectionString, string connectionName = null!)
             : base(connectionString, connectionName)
         {
+            ColumnNameProvider = ProviderColumnNameProvider;
+            Register();
         }
 
         private void Register()
