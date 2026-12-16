@@ -12,7 +12,7 @@ namespace Bam.Data
     {
         public override DbParameter BuildParameter(string name, object value)
         {
-            return new OracleParameter(EnsurePrefix(name, ":"), value);
+            return new OracleParameter(EnsurePrefix(name, ":"), value ?? DBNull.Value);
         }
         public override DbParameter BuildParameter(IParameterInfo c)
         {
@@ -27,7 +27,8 @@ namespace Bam.Data
             {
                 value = Convert.ToDecimal(c.Value);
             }
-            OracleParameter result = new OracleParameter(parameterName, value);
+            // A SQL NULL is DBNull.Value; a null Value means "not supplied" to ADO.NET providers (bam.data#84, as #81 for Npgsql).
+            OracleParameter result = new OracleParameter(parameterName, value ?? DBNull.Value);
 			if (c.Value is string)
 			{				
 				result.DbType = DbType.String;
