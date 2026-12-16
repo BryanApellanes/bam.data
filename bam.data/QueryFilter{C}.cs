@@ -54,6 +54,34 @@ namespace Bam.Data
             return new QueryValue(value, this);
         }
 
+        /// <summary>
+        /// Adds a relational comparison with a <see cref="ulong"/> bound, binding it the way <c>==</c> and <c>In</c> do
+        /// (bam.data#86, #57): mapped to <see cref="long"/> for a plain column, as ulong columns are stored, and raw for a
+        /// key or foreign-key column. Mapping it on every column made <c>Id &gt; n</c> compare against a value near
+        /// <see cref="long.MinValue"/>, so it matched every row.
+        /// </summary>
+        /// <remarks>
+        /// A key or foreign-key column holds signed 64-bit values, so a raw bound above <see cref="long.MaxValue"/> lies
+        /// past every stored value. Bound as is, a provider would read it as a negative or out-of-range number and invert
+        /// the comparison. It is saturated instead: <c>&gt;</c> and <c>&gt;=</c> become <c>&gt; long.MaxValue</c>, which
+        /// matches nothing, and <c>&lt;</c> and <c>&lt;=</c> become <c>&lt;= long.MaxValue</c>, which matches everything.
+        /// </remarks>
+        /// <param name="oper">The operator: <c>&lt;</c>, <c>&gt;</c>, <c>&lt;=</c> or <c>&gt;=</c>.</param>
+        /// <param name="value">The bound.</param>
+        /// <returns>This filter.</returns>
+        internal QueryFilter<C> AddUlongRange(string oper, ulong value)
+        {
+            object bound = ToQueryValue(value).GetValue();
+            if (bound is ulong raw && raw > long.MaxValue)
+            {
+                oper = oper == ">" || oper == ">=" ? ">" : "<=";
+                bound = long.MaxValue;
+            }
+
+            Add(new Comparison(ColumnName, oper, bound));
+            return this;
+        }
+
         internal new QueryFilter<C> AddRange(IEnumerable<IFilterToken> filters)
         {
             this._filters.AddRange(filters);
@@ -382,31 +410,24 @@ namespace Bam.Data
         }
 
 
-        // The relational ulong operators bind the value the way == and In do (bam.data#86): mapped to long for a plain
-        // column, as ulong columns are stored, and raw for a key or foreign-key column. Mapping it on every column made
-        // Id > n compare against a value near long.MinValue, so it matched every row.
         public static QueryFilter<C> operator <(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<", c.ToQueryValue(value).GetValue()));
-            return c;
+            return c.AddUlongRange("<", value);
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, ">", c.ToQueryValue(value).GetValue()));
-            return c;
+            return c.AddUlongRange(">", value);
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<=", c.ToQueryValue(value).GetValue()));
-            return c;
+            return c.AddUlongRange("<=", value);
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, ">=", c.ToQueryValue(value).GetValue()));
-            return c;
+            return c.AddUlongRange(">=", value);
         }
 
         public static QueryFilter<C> operator <(QueryFilter<C> c, object value)
@@ -633,26 +654,22 @@ namespace Bam.Data
 
         public static QueryFilter<C> operator <(QueryFilter<C> c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, "<", c.ToQueryValue(value!.Value).GetValue()));
-            return c;
+            return c.AddUlongRange("<", value!.Value);
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, ">", c.ToQueryValue(value!.Value).GetValue()));
-            return c;
+            return c.AddUlongRange(">", value!.Value);
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, "<=", c.ToQueryValue(value!.Value).GetValue()));
-            return c;
+            return c.AddUlongRange("<=", value!.Value);
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, ">=", c.ToQueryValue(value!.Value).GetValue()));
-            return c;
+            return c.AddUlongRange(">=", value!.Value);
         }
 
         public static QueryFilter<C> operator ==(QueryFilter<C> c, decimal? value)
