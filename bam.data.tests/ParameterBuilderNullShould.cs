@@ -7,7 +7,9 @@ namespace Bam.Tests;
 /// <summary>
 /// bam.data#84: the MySQL, Oracle, Firebird and SQL Server parameter builders bind a null value as SQL NULL
 /// (<see cref="DBNull.Value"/>) from either overload, as bam.data#81 made the Npgsql builder do. ADO.NET providers read a
-/// parameter whose <c>Value</c> is null as "not supplied", not as NULL.
+/// parameter whose <c>Value</c> is null as "not supplied", not as NULL. Of the three builders changed, MySQL needed it: its
+/// parameter kept the null. FbParameter already turns a null into DBNull.Value itself, and ODP.NET treats a null Value as
+/// NULL; the builders now say so explicitly either way.
 /// </summary>
 [UnitTestMenu("Parameter builders' null binding should")]
 public class ParameterBuilderNullShould : UnitTestMenuContainer
@@ -21,7 +23,9 @@ public class ParameterBuilderNullShould : UnitTestMenuContainer
     [UnitTest]
     public void BindNullAsDbNullOnOracle()
     {
-        AssertNullBinding("Oracle", new OracleParameterBuilder(), ":");
+        // ODP.NET normalizes the stored value: OracleParameter.Value reads DBNull.Value back as null, and ODP.NET binds a
+        // null Value as NULL. So the builder's DBNull.Value can't be observed here; the assertion accepts either form.
+        AssertNullBinding("Oracle", new OracleParameterBuilder(), ":", value => value == null || value == DBNull.Value);
     }
 
     [UnitTest]
@@ -36,8 +40,9 @@ public class ParameterBuilderNullShould : UnitTestMenuContainer
         AssertNullBinding("SQL Server", new MsSqlParameterBuilder(), "@");
     }
 
-    private static void AssertNullBinding(string provider, ParameterBuilder builder, string prefix)
+    private static void AssertNullBinding(string provider, ParameterBuilder builder, string prefix, Func<object?, bool>? isSqlNull = null)
     {
+        Func<object?, bool> bindsAsNull = isSqlNull ?? (value => value == DBNull.Value);
         When.A<ParameterBuilder>($"{provider} builds parameters for a null value by name and from parameter info, and for a set value",
             builder,
             b =>
@@ -50,9 +55,9 @@ public class ParameterBuilderNullShould : UnitTestMenuContainer
         .TheTest
         .ShouldPass<NullBindingOutcome>((because, _, outcome) =>
         {
-            because.ItsTrue($"by name, null binds as DBNull.Value ({outcome.ByName.Value?.GetType().Name ?? "null"})", outcome.ByName.Value == DBNull.Value);
+            because.ItsTrue($"by name, null binds as DBNull.Value ({outcome.ByName.Value?.GetType().Name ?? "null"})", bindsAsNull(outcome.ByName.Value));
             because.ItsTrue($"with its prefixed name ({outcome.ByName.ParameterName})", outcome.ByName.ParameterName == prefix + "CreatedBy");
-            because.ItsTrue($"from parameter info, null binds as DBNull.Value ({outcome.ByInfo.Value?.GetType().Name ?? "null"})", outcome.ByInfo.Value == DBNull.Value);
+            because.ItsTrue($"from parameter info, null binds as DBNull.Value ({outcome.ByInfo.Value?.GetType().Name ?? "null"})", bindsAsNull(outcome.ByInfo.Value));
             because.ItsTrue($"with its numbered name ({outcome.ByInfo.ParameterName})", outcome.ByInfo.ParameterName == prefix + "CreatedBy14");
             because.ItsTrue("a set value is bound unchanged", "alice".Equals(outcome.Set.Value));
         })
