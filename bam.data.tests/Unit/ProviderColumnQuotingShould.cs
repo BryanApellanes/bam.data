@@ -26,7 +26,7 @@ public class ProviderColumnQuotingShould : UnitTestMenuContainer
         AssertQuoting("Postgres", "\"Name\"",
             new Built("connection string", new NpgsqlDatabase(PostgresConnectionString)),
             new Built("parameterless", new NpgsqlDatabase()),
-            new Built("server and database", new NpgsqlDatabase("localhost", "bamtest")),
+            new Built("server and database", new NpgsqlDatabase("localhost", "bamtest", credentials: null)),
             new Built("PostgresDatabase from a connection string", new Bam.Data.Postgres.PostgresDatabase(PostgresConnectionString)));
     }
 
@@ -36,7 +36,7 @@ public class ProviderColumnQuotingShould : UnitTestMenuContainer
         AssertQuoting("MySQL", "Name",
             new Built("connection string", new MySqlDatabase(MySqlConnectionString)),
             new Built("parameterless", new MySqlDatabase()),
-            new Built("server and database", new MySqlDatabase("localhost", "bamtest")));
+            new Built("server and database", new MySqlDatabase("localhost", "bamtest", credentials: null!)));
     }
 
     [UnitTest]
@@ -45,7 +45,7 @@ public class ProviderColumnQuotingShould : UnitTestMenuContainer
         AssertQuoting("Firebird", "\"Name\"",
             new Built("connection string", new FirebirdSqlDatabase(FirebirdConnectionString)),
             new Built("parameterless", new FirebirdSqlDatabase()),
-            new Built("server and database", new FirebirdSqlDatabase("localhost", "bamtest")));
+            new Built("server and database", new FirebirdSqlDatabase("localhost", "bamtest", credentials: null!)));
     }
 
     [UnitTest]
@@ -58,6 +58,22 @@ public class ProviderColumnQuotingShould : UnitTestMenuContainer
         .ShouldPass<string>((because, factory) =>
         {
             because.ItsTrue($"its provider factory is the Firebird client's ({factory})", factory == typeof(FirebirdClientFactory).Name);
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void CallTheServerNameConstructorInTheServerRows()
+    {
+        When.A<NpgsqlDatabase>("is built with a server, a database and credentials: null",
+            () => new NpgsqlDatabase("localhost", "bamtest", credentials: null),
+            (database) => new ServerRowOutcome(database.ConnectionStringResolver != null, database.ConnectionName))
+        .TheTest
+        .ShouldPass<ServerRowOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("the server-name constructor ran: it set a connection string resolver", outcome.HasResolver);
+            because.ItsTrue($"and named the connection after the database ({outcome.ConnectionName})", outcome.ConnectionName == "bamtest");
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -84,4 +100,6 @@ public class ProviderColumnQuotingShould : UnitTestMenuContainer
     private sealed record Built(string How, Database Database);
 
     private sealed record QuotingOutcome(string How, string ColumnList);
+
+    private sealed record ServerRowOutcome(bool HasResolver, string? ConnectionName);
 }
