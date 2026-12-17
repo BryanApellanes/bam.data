@@ -15,7 +15,7 @@ namespace Bam.Data
         }
         public override DbParameter BuildParameter(IParameterInfo c)
         {
-            // A SQL NULL is DBNull.Value; a null Value means "not supplied" to ADO.NET providers (bam.data#84, as #81 for Npgsql).
+            // Bind SQL NULL explicitly, as the Npgsql and SQL Server builders do; this client also accepts a raw null (bam.data#84).
             return new MySqlParameter(string.Format("@{0}{1}", c.ColumnName, c.Number), c.Value ?? DBNull.Value);
         }
     }

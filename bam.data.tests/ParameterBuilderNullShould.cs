@@ -5,11 +5,11 @@ using Bam.Test;
 namespace Bam.Tests;
 
 /// <summary>
-/// bam.data#84: the MySQL, Oracle, Firebird and SQL Server parameter builders bind a null value as SQL NULL
-/// (<see cref="DBNull.Value"/>) from either overload, as bam.data#81 made the Npgsql builder do. ADO.NET providers read a
-/// parameter whose <c>Value</c> is null as "not supplied", not as NULL. Of the three builders changed, MySQL needed it: its
-/// parameter kept the null. FbParameter already turns a null into DBNull.Value itself, and ODP.NET stores DBNull.Value as
-/// null, so it binds the two alike; the builders now say so explicitly either way.
+/// bam.data#84: the MySQL, Oracle, Firebird and SQL Server parameter builders bind a null value as SQL NULL from either
+/// overload, explicitly, as the Npgsql builder does since bam.data#81. Npgsql refuses a raw null; these clients accept one:
+/// MySql.Data sends NULL for it (checked against a live mysql:8.0 in the #95 review), FbParameter turns it into
+/// DBNull.Value itself, and OracleParameter ends up in the same state for null and DBNull.Value. So this is a consistency
+/// change with no behaviour change, and the tests pin the explicit binding.
 /// </summary>
 [UnitTestMenu("Parameter builders' null binding should")]
 public class ParameterBuilderNullShould : UnitTestMenuContainer
@@ -21,7 +21,7 @@ public class ParameterBuilderNullShould : UnitTestMenuContainer
     }
 
     [UnitTest]
-    public void BindNullAsDbNullOnOracle()
+    public void BindNullAsSqlNullOnOracle()
     {
         // ODP.NET normalizes the stored value: OracleParameter.Value reads DBNull.Value back as null, so ODP.NET
         // binds a null and DBNull.Value alike. So the builder's DBNull.Value can't be observed here; the assertion accepts either form.
@@ -55,9 +55,9 @@ public class ParameterBuilderNullShould : UnitTestMenuContainer
         .TheTest
         .ShouldPass<NullBindingOutcome>((because, _, outcome) =>
         {
-            because.ItsTrue($"by name, null binds as DBNull.Value ({outcome.ByName.Value?.GetType().Name ?? "null"})", bindsAsNull(outcome.ByName.Value));
+            because.ItsTrue($"by name, null binds as SQL NULL ({outcome.ByName.Value?.GetType().Name ?? "null"})", bindsAsNull(outcome.ByName.Value));
             because.ItsTrue($"with its prefixed name ({outcome.ByName.ParameterName})", outcome.ByName.ParameterName == prefix + "CreatedBy");
-            because.ItsTrue($"from parameter info, null binds as DBNull.Value ({outcome.ByInfo.Value?.GetType().Name ?? "null"})", bindsAsNull(outcome.ByInfo.Value));
+            because.ItsTrue($"from parameter info, null binds as SQL NULL ({outcome.ByInfo.Value?.GetType().Name ?? "null"})", bindsAsNull(outcome.ByInfo.Value));
             because.ItsTrue($"with its numbered name ({outcome.ByInfo.ParameterName})", outcome.ByInfo.ParameterName == prefix + "CreatedBy14");
             because.ItsTrue("a set value is bound unchanged", "alice".Equals(outcome.Set.Value));
         })

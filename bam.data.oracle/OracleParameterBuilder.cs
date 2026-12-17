@@ -27,7 +27,7 @@ namespace Bam.Data
             {
                 value = Convert.ToDecimal(c.Value);
             }
-            // A SQL NULL is DBNull.Value; a null Value means "not supplied" to ADO.NET providers (bam.data#84, as #81 for Npgsql).
+            // Bind SQL NULL explicitly, as the Npgsql and SQL Server builders do; this client also accepts a raw null (bam.data#84).
             OracleParameter result = new OracleParameter(parameterName, value ?? DBNull.Value);
 			if (c.Value is string)
 			{				

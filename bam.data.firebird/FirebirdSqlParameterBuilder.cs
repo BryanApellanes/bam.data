@@ -21,7 +21,7 @@ namespace Bam.Data
             {
                 value = new Instant((DateTime)value).ToDateTime();
             }
-            // A SQL NULL is DBNull.Value; a null Value means "not supplied" to ADO.NET providers (bam.data#84, as #81 for Npgsql).
+            // Bind SQL NULL explicitly, as the Npgsql and SQL Server builders do; this client also accepts a raw null (bam.data#84).
             return new FbParameter(parameterName, value ?? DBNull.Value);
         }
     }
