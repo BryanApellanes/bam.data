@@ -11,17 +11,18 @@ namespace Bam.Data
     {
         public override DbParameter BuildParameter(string name, object value)
         {
-            return new FbParameter(EnsurePrefix(name, "@"), value);
+            return new FbParameter(EnsurePrefix(name, "@"), value ?? DBNull.Value);
         }
         public override DbParameter BuildParameter(IParameterInfo c)
         {
             string parameterName = string.Format("@{0}{1}", c.ColumnName, c.Number);
-            object value = c.Value!;
+            object? value = c.Value;
             if (value is DateTime || value is DateTime?)
             {
                 value = new Instant((DateTime)value).ToDateTime();
             }
-            return new FbParameter(parameterName, value);
+            // Bind SQL NULL explicitly, as the Npgsql and SQL Server builders do; this client also accepts a raw null (bam.data#84).
+            return new FbParameter(parameterName, value ?? DBNull.Value);
         }
     }
 }
