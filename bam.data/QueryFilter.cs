@@ -310,15 +310,15 @@ namespace Bam.Data
         /// </summary>
         /// <param name="value">The value to compare against.</param>
         /// <returns>A QueryFilter with the equality comparison.</returns>
+        /// <remarks>A <see cref="ulong"/> binds the way <c>==</c> does (see <see cref="AddUlongComparison"/>).</remarks>
         public virtual QueryFilter IsEqualTo(object value)
         {
-            object compareTo = value;
-            if (value is ulong ulongVal)
+            if (value is ulong unsigned)
             {
-                compareTo = Dao.MapUlongToLong(ulongVal);
+                return AddUlongComparison("=", unsigned);
             }
 
-            return this == Query.Value(compareTo);
+            return this == Query.Value(value);
         }
 
         /// <summary>
@@ -326,15 +326,58 @@ namespace Bam.Data
         /// </summary>
         /// <param name="value">The value to compare against.</param>
         /// <returns>A QueryFilter with the inequality comparison.</returns>
+        /// <remarks>A <see cref="ulong"/> binds the way <c>!=</c> does (see <see cref="AddUlongComparison"/>).</remarks>
         public virtual QueryFilter IsNotEqualTo(object value)
         {
-            object compareTo = value;
-            if (value is ulong ulongVal)
+            if (value is ulong unsigned)
             {
-                compareTo = Dao.MapUlongToLong(ulongVal);
+                return AddUlongComparison("<>", unsigned);
             }
 
-            return this != Query.Value(compareTo);
+            return this != Query.Value(value);
+        }
+
+        /// <summary>
+        /// Adds a comparison with a <see cref="ulong"/> value. Every <see cref="ulong"/> operator and
+        /// <see cref="IsEqualTo"/>/<see cref="IsNotEqualTo"/> come through here, so a filter typed as
+        /// <see cref="QueryFilter{C}"/> but held as a <see cref="QueryFilter"/> still binds by its column's kind
+        /// (bam.data#93).
+        /// </summary>
+        /// <remarks>
+        /// An untyped filter doesn't know its column's kind, so it binds the value raw, as a key or foreign-key column
+        /// holds it; the framework's own untyped filters (the xref and paging lookups) are on key and foreign-key
+        /// columns. A plain <see cref="ulong"/> column is stored mapped to <see cref="long"/>
+        /// (<see cref="Dao.MapUlongToLong"/>), so compare it through a <see cref="QueryFilter{C}"/>, which knows the
+        /// kind. A raw value above <see cref="long.MaxValue"/> is saturated (<see cref="SaturateRawUlong"/>).
+        /// </remarks>
+        /// <param name="oper">The operator: <c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&gt;</c>, <c>&lt;=</c> or <c>&gt;=</c>.</param>
+        /// <param name="value">The value.</param>
+        /// <returns>This filter.</returns>
+        internal virtual QueryFilter AddUlongComparison(string oper, ulong value)
+        {
+            object bound = value;
+            SaturateRawUlong(ref oper, ref bound);
+            Add(new Comparison(ColumnName, oper, bound));
+            return this;
+        }
+
+        /// <summary>
+        /// Rewrites a comparison whose raw <see cref="ulong"/> value is above <see cref="long.MaxValue"/>. A key or
+        /// foreign-key column holds signed 64-bit values, so such a value lies past every stored one; bound as is, a
+        /// provider reads it as a negative or out-of-range number, which inverts a range and makes an equality scan the
+        /// table (bam.data#86, #93). <c>=</c>, <c>&gt;</c> and <c>&gt;=</c> become <c>&gt; long.MaxValue</c>, which
+        /// matches nothing; <c>&lt;&gt;</c>, <c>&lt;</c> and <c>&lt;=</c> become <c>&lt;= long.MaxValue</c>, which
+        /// matches every non-null value. Any other value is left alone.
+        /// </summary>
+        /// <param name="oper">The operator, rewritten when the value is saturated.</param>
+        /// <param name="bound">The bound value, rewritten when it is saturated.</param>
+        internal static void SaturateRawUlong(ref string oper, ref object bound)
+        {
+            if (bound is ulong raw && raw > long.MaxValue)
+            {
+                oper = oper == "=" || oper == ">" || oper == ">=" ? ">" : "<=";
+                bound = long.MaxValue;
+            }
         }
         
         public static QueryFilter operator &(QueryFilter one, QueryFilter two)
@@ -497,38 +540,32 @@ namespace Bam.Data
         
         public static QueryFilter operator ==(QueryFilter c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "=", value));
-            return c;
+            return c.AddUlongComparison("=", value);
         }
 
         public static QueryFilter operator !=(QueryFilter c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<>", value));
-            return c;
+            return c.AddUlongComparison("<>", value);
         }
 
         public static QueryFilter operator <(QueryFilter c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<", value));
-            return c;   
+            return c.AddUlongComparison("<", value);
         }
 
         public static QueryFilter operator >(QueryFilter c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, ">", value));
-            return c;
+            return c.AddUlongComparison(">", value);
         }
 
         public static QueryFilter operator <=(QueryFilter c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, "<=", value));
-            return c;
+            return c.AddUlongComparison("<=", value);
         }
 
         public static QueryFilter operator >=(QueryFilter c, ulong value)
         {
-            c.Add(new Comparison(c.ColumnName, ">=", value));
-            return c;
+            return c.AddUlongComparison(">=", value);
         }
             
         public static QueryFilter operator ==(QueryFilter c, long value)
@@ -758,12 +795,10 @@ namespace Bam.Data
             if(value == null)
             {
                 c.Add(new NullComparison(c.ColumnName, "IS"));
+                return c;
             }
-            else
-            {
-                c.Add(new Comparison(c.ColumnName, "=", value));
-            }
-            return c;
+
+            return c.AddUlongComparison("=", value.Value);
         }
 
         public static QueryFilter operator !=(QueryFilter c, ulong? value)
@@ -771,36 +806,54 @@ namespace Bam.Data
             if(value == null)
             {
                 c.Add(new NullComparison(c.ColumnName, "IS NOT"));
+                return c;
             }
-            else
-            {
-                c.Add(new Comparison(c.ColumnName, "<>", value));
-            }
-            return c;
+
+            return c.AddUlongComparison("<>", value.Value);
         }
 
         public static QueryFilter operator <(QueryFilter c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, "<", value!));
-            return c;   
+            if (value == null)
+            {
+                c.Add(new Comparison(c.ColumnName, "<", value!));
+                return c;
+            }
+
+            return c.AddUlongComparison("<", value.Value);
         }
 
         public static QueryFilter operator >(QueryFilter c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, ">", value!));
-            return c;
+            if (value == null)
+            {
+                c.Add(new Comparison(c.ColumnName, ">", value!));
+                return c;
+            }
+
+            return c.AddUlongComparison(">", value.Value);
         }
 
         public static QueryFilter operator <=(QueryFilter c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, "<=", value!));
-            return c;
+            if (value == null)
+            {
+                c.Add(new Comparison(c.ColumnName, "<=", value!));
+                return c;
+            }
+
+            return c.AddUlongComparison("<=", value.Value);
         }
 
         public static QueryFilter operator >=(QueryFilter c, ulong? value)
         {
-            c.Add(new Comparison(c.ColumnName, ">=", value!));
-            return c;
+            if (value == null)
+            {
+                c.Add(new Comparison(c.ColumnName, ">=", value!));
+                return c;
+            }
+
+            return c.AddUlongComparison(">=", value.Value);
         }
             
         public static QueryFilter operator ==(QueryFilter c, decimal? value)
