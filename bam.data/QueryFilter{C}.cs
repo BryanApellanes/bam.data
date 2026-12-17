@@ -45,13 +45,27 @@ namespace Bam.Data
 
         internal QueryValue ToQueryValue(ulong value)
         {
-            QueryFilter? keyColumnFilter = this.Property<QueryFilter>("KeyColumn");
-            if ((keyColumnFilter?.ColumnName?.Equals(ColumnName))!.Value)
+            // A generated columns class knows its key column (KeyColumn) and its foreign keys (IsForeignKey). A filter
+            // built directly as QueryFilter<C> knows neither, so ask a C for the same column instead (bam.data#96 r1, r2).
+            QueryFilter column = Typed();
+            QueryFilter? keyColumnFilter = column.Property<QueryFilter>("KeyColumn", false);
+            if (keyColumnFilter?.ColumnName?.Equals(ColumnName) == true)
             {
-                return new DaoId(value, this) { IdentifierName = keyColumnFilter.ColumnName };
+                return new DaoId(value, column) { IdentifierName = keyColumnFilter.ColumnName };
             }
 
-            return new QueryValue(value, this);
+            return new QueryValue(value, column);
+        }
+
+        private QueryFilter Typed()
+        {
+            if (GetType() == typeof(QueryFilter<C>) && new C() is QueryFilter typed)
+            {
+                typed.ColumnName = ColumnName;
+                return typed;
+            }
+
+            return this;
         }
 
         /// <summary>
@@ -163,23 +177,30 @@ namespace Bam.Data
         /// <summary>
         /// Adds an equality comparison for this column and the specified value.
         /// </summary>
-        /// <param name="value">The value to compare for equality.</param>
+        /// <param name="value">The value to compare for equality. A <see cref="ulong"/> binds the way <c>==</c> does:
+        /// raw on a key or foreign-key column, mapped to <see cref="long"/> on a plain one (bam.data#92).</param>
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "=", Query.Value(value).GetValue()));
+            this.Add(new Comparison(ColumnName, "=", ToQueryValue(value).GetValue()));
             return this;
         }
 
         /// <summary>
         /// Adds an inequality comparison for this column and the specified value.
         /// </summary>
-        /// <param name="value">The value to compare for inequality.</param>
+        /// <param name="value">The value to compare for inequality. A <see cref="ulong"/> binds the way <c>!=</c> does:
+        /// raw on a key or foreign-key column, mapped to <see cref="long"/> on a plain one (bam.data#92).</param>
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsNotEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "<>", Query.Value(value).GetValue()));
+            this.Add(new Comparison(ColumnName, "<>", ToQueryValue(value).GetValue()));
             return this;
+        }
+
+        private QueryValue ToQueryValue(object value)
+        {
+            return value is ulong unsigned ? ToQueryValue(unsigned) : Query.Value(value);
         }
 
         /// <summary>

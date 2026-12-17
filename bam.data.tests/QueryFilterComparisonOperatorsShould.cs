@@ -332,8 +332,8 @@ public class QueryFilterComparisonOperatorsShould : UnitTestMenuContainer
         };
     }
 
-    // A concrete column token (not a bare QueryFilter<C>) because the ulong ==/!= overloads route through
-    // ToQueryValue, which requires the KeyColumn property that generated DAO column types declare.
+    // A concrete column token, as generated DAO code builds one. ToQueryValue also handles a bare QueryFilter<C> since
+    // bam.data#96, by asking a new C for its key and foreign-key columns.
     private static QueryFilter<TestItemColumns> GenericWhere()
     {
         return new TestItemColumns(Column);
