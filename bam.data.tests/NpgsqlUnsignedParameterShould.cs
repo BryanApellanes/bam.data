@@ -60,7 +60,7 @@ public class NpgsqlUnsignedParameterShould : UnitTestMenuContainer
             because.ItsTrue($"a key comparison binds a bigint ({Show(outcome.Key)})", 42L.Equals(outcome.Key.Value));
             because.ItsTrue($"a foreign-key comparison binds a bigint ({Show(outcome.ForeignKey)})", 42L.Equals(outcome.ForeignKey.Value));
             because.ItsTrue($"a key range bound above long.MaxValue is saturated to long.MaxValue and binds as a bigint ({Show(outcome.KeyRangeAbove)})", long.MaxValue.Equals(outcome.KeyRangeAbove.Value));
-            because.ItsTrue($"a foreign-key value above long.MaxValue stays numeric ({Show(outcome.ForeignKeyAbove)})", ((decimal)AboveLong).Equals(outcome.ForeignKeyAbove.Value));
+            because.ItsTrue($"a foreign-key equality above long.MaxValue is saturated to long.MaxValue and binds as a bigint, so it matches nothing without scanning ({Show(outcome.ForeignKeyAbove)}) (bam.data#93)", long.MaxValue.Equals(outcome.ForeignKeyAbove.Value));
             because.ItsTrue($"a plain column binds the long mapping it already carries ({Show(outcome.Plain)})", Dao.MapUlongToLong(42UL).Equals(outcome.Plain.Value));
         })
         .SoBeHappy()

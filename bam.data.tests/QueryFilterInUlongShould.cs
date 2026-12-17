@@ -193,8 +193,6 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
             new QueryFilter("Id"),
             (_) =>
             {
-                QueryFilter heldPlain = new TestOrderLineColumns("Key");
-                QueryFilter heldKey = new TestOrderLineColumns("Id");
                 ulong? large = Large;
                 return new UntypedOutcome(
                     EqualValue(new QueryFilter("Id") == Small),
@@ -207,8 +205,8 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
                     new[] { Bound(new QueryFilter("Id") == large), Bound(new QueryFilter("Id") > large), Bound(new QueryFilter("Id").IsEqualTo(Large)) },
                     Bound(new QueryFilter("Id") >= Small),
                     EqualValue(new QueryFilter("Id").IsEqualTo(5L)),
-                    new[] { Bound(heldPlain == Small), Bound(heldPlain < Large) },
-                    Bound(heldKey == Large));
+                    new[] { Bound(Held(new TestOrderLineColumns("Key")) == Small), Bound(Held(new TestOrderLineColumns("Key")) < Large) },
+                    Bound(Held(new TestOrderLineColumns("Id")) == Large));
             })
         .TheTest
         .ShouldPass<UntypedOutcome>((because, _, outcome) =>
@@ -275,6 +273,8 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
             Bound(column() < value), Bound(column() > value), Bound(column() <= value), Bound(column() >= value),
         }).ToArray(),
         Bound(column() < (object)5L));
+
+    private static QueryFilter Held(QueryFilter filter) => filter;
 
     private static string Describe(QueryFilter filter)
     {
