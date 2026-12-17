@@ -163,23 +163,30 @@ namespace Bam.Data
         /// <summary>
         /// Adds an equality comparison for this column and the specified value.
         /// </summary>
-        /// <param name="value">The value to compare for equality.</param>
+        /// <param name="value">The value to compare for equality. A <see cref="ulong"/> binds the way <c>==</c> does:
+        /// raw on a key or foreign-key column, mapped to <see cref="long"/> on a plain one (bam.data#92).</param>
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "=", Query.Value(value).GetValue()));
+            this.Add(new Comparison(ColumnName, "=", Bound(value)));
             return this;
         }
 
         /// <summary>
         /// Adds an inequality comparison for this column and the specified value.
         /// </summary>
-        /// <param name="value">The value to compare for inequality.</param>
+        /// <param name="value">The value to compare for inequality. A <see cref="ulong"/> binds the way <c>!=</c> does:
+        /// raw on a key or foreign-key column, mapped to <see cref="long"/> on a plain one (bam.data#92).</param>
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsNotEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "<>", Query.Value(value).GetValue()));
+            this.Add(new Comparison(ColumnName, "<>", Bound(value)));
             return this;
+        }
+
+        private object Bound(object value)
+        {
+            return value is ulong unsigned ? ToQueryValue(unsigned).GetValue() : Query.Value(value).GetValue();
         }
 
         /// <summary>

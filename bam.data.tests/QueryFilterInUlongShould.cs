@@ -89,6 +89,36 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void BindIsEqualToAndIsNotEqualToLikeTheOperators()
+    {
+        When.A<TestOrderLineColumns>("compares what IsEqualTo and IsNotEqualTo bind with what == and != bind on plain, key and foreign-key ulong columns (bam.data#92)",
+            new TestOrderLineColumns("Key"),
+            (_) => new List<EqualityOutcome>
+            {
+                Equality("plain", () => new TestOrderLineColumns("Key")),
+                Equality("key", () => new TestOrderLineColumns("Id")),
+                Equality("foreign key", () => new TestOrderLineColumns("TestOrderId", isForeignKey: true)),
+            })
+        .TheTest
+        .ShouldPass<List<EqualityOutcome>>((because, _, outcomes) =>
+        {
+            foreach (EqualityOutcome outcome in outcomes)
+            {
+                because.ItsTrue($"{outcome.Column}: IsEqualTo binds what == binds ({Show(outcome.IsEqualTo)} vs {Show(outcome.Equal)})", outcome.IsEqualTo.SequenceEqual(outcome.Equal));
+                because.ItsTrue($"{outcome.Column}: IsNotEqualTo binds what != binds ({Show(outcome.IsNotEqualTo)} vs {Show(outcome.NotEqual)})", outcome.IsNotEqualTo.SequenceEqual(outcome.NotEqual));
+            }
+
+            EqualityOutcome key = outcomes.Single(outcome => outcome.Column == "key");
+            because.ItsTrue($"a key column binds the raw values ({Show(key.IsEqualTo)})", key.IsEqualTo.SequenceEqual(new object[] { Small, Large }));
+            EqualityOutcome plain = outcomes.Single(outcome => outcome.Column == "plain");
+            because.ItsTrue($"a plain column binds the long mapping ({Show(plain.IsEqualTo)})", plain.IsEqualTo.SequenceEqual(new object[] { Small.MapToLong(), Large.MapToLong() }));
+            because.ItsTrue($"a value that isn't a ulong passes through ({string.Join(",", outcomes.Select(o => o.NonUlong))})", outcomes.All(o => o.NonUlong.Equals(5L)));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void LeaveNonUlongInValuesAlone()
     {
         When.A<TestOrderLineColumns>("builds an In over strings and longs on a plain column",
@@ -111,6 +141,14 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
         new object[] { EqualValue(column() == Small), EqualValue(column() == Large) },
         InValues(column().In(new[] { Small, Large })),
         InValues(column().In(new object[] { Small, Large })));
+
+    private static EqualityOutcome Equality(string name, Func<TestOrderLineColumns> column) => new EqualityOutcome(
+        name,
+        new object[] { EqualValue(column() == Small), EqualValue(column() == Large) },
+        new object[] { EqualValue(column() != Small), EqualValue(column() != Large) },
+        new object[] { EqualValue(column().IsEqualTo(Small)), EqualValue(column().IsEqualTo(Large)) },
+        new object[] { EqualValue(column().IsNotEqualTo(Small)), EqualValue(column().IsNotEqualTo(Large)) },
+        EqualValue(column().IsEqualTo(5L)));
 
     private static RelationalOutcome Relational(string name, Func<TestOrderLineColumns> column)
     {
@@ -143,6 +181,8 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     private sealed record BindingOutcome(string Column, object[] Equal, object[] InUlong, object[] InObject);
 
     private sealed record RelationalOutcome(string Column, object[] Equal, object[] Ulong, object[] Nullable);
+
+    private sealed record EqualityOutcome(string Column, object[] Equal, object[] NotEqual, object[] IsEqualTo, object[] IsNotEqualTo, object NonUlong);
 
     private sealed record MixedOutcome(object[] Objects, object[] Longs);
 }
