@@ -400,4 +400,59 @@ public class DaoCrudShould : UnitTestMenuContainer
         .SoBeHappy(cleanup => CleanupDb(db))
         .UnlessItFailed();
     }
+
+    [UnitTest]
+    public void CompareStoredKeysWithTheRelationalUlongOperators()
+    {
+        SQLiteDatabase db = SetupDb();
+
+        After.Setup(reg =>
+        {
+            reg.Set<IDatabase>(db);
+        })
+        .When<IDatabase>("saves three items, then selects them by key with <, >, <= and >= (bam.data#86)", (database) =>
+        {
+            ulong[] ids = Enumerable.Range(1, 3).Select(number =>
+            {
+                TestItem item = new TestItem(database) { Name = "Keyed " + number, Quantity = number, IsActive = true, Created = DateTime.UtcNow };
+                item.Save(database);
+                return item.Id!.Value;
+            }).ToArray();
+            ulong first = ids[0];
+            ulong middle = ids[1];
+            ulong last = ids[2];
+            return new KeyComparisonOutcome(
+                ids,
+                Keys(TestItem.Where(c => c.Id > first, database: database)),
+                Keys(TestItem.Where(c => c.Id < last, database: database)),
+                Keys(TestItem.Where(c => c.Id >= middle, database: database)),
+                Keys(TestItem.Where(c => c.Id <= first, database: database)),
+                Keys(TestItem.Where(c => c.Id > last, database: database)),
+                Keys(TestItem.Where(c => c.Id > first & c.Id < last, database: database)),
+                Keys(TestItem.Where(c => c.Id > ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id >= ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id < ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id <= (ulong)long.MaxValue + 1, database: database)));
+        })
+        .TheTest
+        .ShouldPass<KeyComparisonOutcome>((because, _, outcome) =>
+        {
+            ulong[] ids = outcome.Ids;
+            because.ItsTrue($"> skips the first ({string.Join(",", outcome.After)})", outcome.After.SequenceEqual(new[] { ids[1], ids[2] }));
+            because.ItsTrue($"< skips the last ({string.Join(",", outcome.Before)})", outcome.Before.SequenceEqual(new[] { ids[0], ids[1] }));
+            because.ItsTrue($">= keeps its bound ({string.Join(",", outcome.FromMiddle)})", outcome.FromMiddle.SequenceEqual(new[] { ids[1], ids[2] }));
+            because.ItsTrue($"<= keeps its bound ({string.Join(",", outcome.UpToFirst)})", outcome.UpToFirst.SequenceEqual(new[] { ids[0] }));
+            because.ItsTrue($"> the newest key matches nothing ({outcome.AfterLast.Length})", outcome.AfterLast.Length == 0);
+            because.ItsTrue($"a range between two keys keeps only what's inside ({string.Join(",", outcome.Between)})", outcome.Between.SequenceEqual(new[] { ids[1] }));
+            because.ItsTrue($"> and >= a bound above long.MaxValue match nothing ({outcome.AboveMax.Length}, {outcome.AtOrAboveMax.Length})", outcome.AboveMax.Length == 0 && outcome.AtOrAboveMax.Length == 0);
+            because.ItsTrue($"< and <= a bound above long.MaxValue match every row ({outcome.BelowMax.Length}, {outcome.AtOrBelowPastMax.Length})", outcome.BelowMax.SequenceEqual(ids) && outcome.AtOrBelowPastMax.SequenceEqual(ids));
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    private static ulong[] Keys(TestItemCollection items) => items.Select(item => item.Id!.Value).OrderBy(id => id).ToArray();
+
+    private sealed record KeyComparisonOutcome(ulong[] Ids, ulong[] After, ulong[] Before, ulong[] FromMiddle, ulong[] UpToFirst, ulong[] AfterLast, ulong[] Between,
+        ulong[] AboveMax, ulong[] AtOrAboveMax, ulong[] BelowMax, ulong[] AtOrBelowPastMax);
 }

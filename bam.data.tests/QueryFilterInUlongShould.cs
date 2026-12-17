@@ -52,6 +52,43 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void CompareWithWhatEqualsBindsForEveryColumnKind()
+    {
+        When.A<TestOrderLineColumns>("compares what <, >, <= and >= bind, as ulong and ulong?, with what == binds on plain, key and foreign-key ulong columns (bam.data#86, #57)",
+            new TestOrderLineColumns("Key"),
+            (_) => new List<RelationalOutcome>
+            {
+                Relational("plain", () => new TestOrderLineColumns("Key")),
+                Relational("key", () => new TestOrderLineColumns("Id")),
+                Relational("foreign key", () => new TestOrderLineColumns("TestOrderId", isForeignKey: true)),
+            })
+        .TheTest
+        .ShouldPass<List<RelationalOutcome>>((because, _, outcomes) =>
+        {
+            string[] operators = { "<", ">", "<=", ">=" };
+            foreach (RelationalOutcome outcome in outcomes)
+            {
+                because.ItsTrue($"{outcome.Column}: ulong and ulong? bind the same ({Show(outcome.Ulong)} vs {Show(outcome.Nullable)})", outcome.Ulong.SequenceEqual(outcome.Nullable));
+                because.ItsTrue($"{outcome.Column}: below 2^63 each operator keeps its token and binds what == binds ({Show(outcome.Ulong.Take(4).ToArray())})",
+                    outcome.Ulong.Take(4).SequenceEqual(operators.Select(oper => (object)(oper + " " + outcome.Equal[0]))));
+            }
+
+            RelationalOutcome plain = outcomes.Single(outcome => outcome.Column == "plain");
+            because.ItsTrue($"a plain column compares the long mapping above 2^63 too, which keeps order ({Show(plain.Ulong.Skip(4).ToArray())})",
+                plain.Ulong.Skip(4).SequenceEqual(operators.Select(oper => (object)(oper + " " + Large.MapToLong())))
+                && plain.Equal.SequenceEqual(new object[] { Small.MapToLong(), Large.MapToLong() }) && Small.MapToLong() < Large.MapToLong());
+            foreach (RelationalOutcome raw in outcomes.Where(outcome => outcome.Column != "plain"))
+            {
+                because.ItsTrue($"a {raw.Column} column compares the raw value below 2^63 ({raw.Equal[0]}:{raw.Equal[0].GetType().Name})", raw.Equal[0] is ulong small && small == Small);
+                because.ItsTrue($"a {raw.Column} column saturates a bound above 2^63: > and >= match nothing, < and <= match everything ({Show(raw.Ulong.Skip(4).ToArray())})",
+                    raw.Ulong.Skip(4).SequenceEqual(new object[] { "<= " + long.MaxValue, "> " + long.MaxValue, "<= " + long.MaxValue, "> " + long.MaxValue }));
+            }
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void LeaveNonUlongInValuesAlone()
     {
         When.A<TestOrderLineColumns>("builds an In over strings and longs on a plain column",
@@ -75,6 +112,28 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
         InValues(column().In(new[] { Small, Large })),
         InValues(column().In(new object[] { Small, Large })));
 
+    private static RelationalOutcome Relational(string name, Func<TestOrderLineColumns> column)
+    {
+        ulong?[] nullables = { Small, Large };
+        return new RelationalOutcome(
+            name,
+            new object[] { EqualValue(column() == Small), EqualValue(column() == Large) },
+            new[] { Small, Large }.SelectMany(value => new object[]
+            {
+                Bound(column() < value), Bound(column() > value), Bound(column() <= value), Bound(column() >= value),
+            }).ToArray(),
+            nullables.SelectMany(value => new object[]
+            {
+                Bound(column() < value), Bound(column() > value), Bound(column() <= value), Bound(column() >= value),
+            }).ToArray());
+    }
+
+    private static string Bound(QueryFilter filter)
+    {
+        Comparison comparison = (Comparison)filter.Filters.Single();
+        return comparison.Operator + " " + comparison.Value;
+    }
+
     private static object EqualValue(QueryFilter filter) => ((Comparison)filter.Filters.Single()).Value!;
 
     private static object[] InValues(QueryFilter filter) => ((InComparison)filter.Filters.Single()).Values;
@@ -82,6 +141,8 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     private static string Show(object[] values) => string.Join(",", values.Select(value => $"{value}:{value.GetType().Name}"));
 
     private sealed record BindingOutcome(string Column, object[] Equal, object[] InUlong, object[] InObject);
+
+    private sealed record RelationalOutcome(string Column, object[] Equal, object[] Ulong, object[] Nullable);
 
     private sealed record MixedOutcome(object[] Objects, object[] Longs);
 }

@@ -12,8 +12,15 @@ namespace Bam.Data.MySql
 {
     public class MySqlDatabase : Database, IHasConnectionStringResolver
     {
+        /// <summary>
+        /// How MySqlDatabase writes a column name in SQL: unquoted; MySQL rejects the base class's [Name] form. Every constructor sets it, so a database built from a
+        /// connection string quotes columns the same way as one built from a server name (bam.data#83).
+        /// </summary>
+        public static readonly Func<ColumnAttribute, string> ProviderColumnNameProvider = c => c.Name;
+
         public MySqlDatabase()
         {
+            ColumnNameProvider = ProviderColumnNameProvider;
             ConnectionStringResolver = DefaultConnectionStringResolver.Instance;
             Register();
         }
@@ -24,7 +31,7 @@ namespace Bam.Data.MySql
 
         public MySqlDatabase(string serverName, string databaseName, string connectionName, MySqlCredentials credentials = null!, bool ssl = true)
         {
-            ColumnNameProvider = (c) => c.Name;
+            ColumnNameProvider = ProviderColumnNameProvider;
             ConnectionStringResolver = new MySqlConnectionStringResolver(serverName, databaseName, credentials) { Ssl = ssl };            
             ConnectionName = connectionName;
             Register();
@@ -33,6 +40,7 @@ namespace Bam.Data.MySql
         public MySqlDatabase(string connectionString, string connectionName = null!)
             : base(connectionString, connectionName)
         {
+            ColumnNameProvider = ProviderColumnNameProvider;
             Register();
         }
 

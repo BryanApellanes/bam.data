@@ -12,8 +12,15 @@ namespace Bam.Data.Npgsql
 {
     public class NpgsqlDatabase : Database, IHasConnectionStringResolver
     {
+        /// <summary>
+        /// How NpgsqlDatabase writes a column name in SQL: double-quoted, as Postgres requires for the mixed-case names the DDL creates. Every constructor sets it, so a database built from a
+        /// connection string quotes columns the same way as one built from a server name (bam.data#83).
+        /// </summary>
+        public static readonly Func<ColumnAttribute, string> ProviderColumnNameProvider = c => $"\"{c.Name}\"";
+
         public NpgsqlDatabase()
         {
+            ColumnNameProvider = ProviderColumnNameProvider;
             ConnectionStringResolver = DefaultConnectionStringResolver.Instance;
             Register();
         }
@@ -23,7 +30,7 @@ namespace Bam.Data.Npgsql
 
         public NpgsqlDatabase(string serverName, string databaseName, string connectionName, NpgsqlCredentials? credentials = null)
         {
-            ColumnNameProvider = (c) => $"\"{c.Name}\"";
+            ColumnNameProvider = ProviderColumnNameProvider;
             ConnectionStringResolver = new NpgsqlConnectionStringResolver(serverName, databaseName.ToLowerInvariant(), credentials);
             ConnectionName = connectionName;
             Register();
@@ -32,6 +39,7 @@ namespace Bam.Data.Npgsql
         public NpgsqlDatabase(string connectionString, string? connectionName = null)
             : base(connectionString, connectionName)
         {
+            ColumnNameProvider = ProviderColumnNameProvider;
             Register();
         }
 
