@@ -128,7 +128,12 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
                 EqualValue(new QueryFilter<TestItemColumns>("Age").IsNotEqualTo(Small)),
                 EqualValue(new QueryFilter<TestItemColumns>("Age") == Small),
                 EqualValue(new QueryFilter<TestItemColumns>("Id").IsEqualTo(Small)),
-                EqualValue(new QueryFilter<TestItemColumns>("Id") == Small)))
+                EqualValue(new QueryFilter<TestItemColumns>("Id") == Small),
+                EqualValue(new QueryFilter<TestOrderLineColumns>("TestOrderId") == Small),
+                EqualValue(new QueryFilter<TestOrderLineColumns>("TestOrderId") != Small),
+                EqualValue(new QueryFilter<TestOrderLineColumns>("TestOrderId").IsEqualTo(Small)),
+                Bound(new QueryFilter<TestOrderLineColumns>("TestOrderId") < Small),
+                InValues(new QueryFilter<TestOrderLineColumns>("TestOrderId").In(new[] { Small }))))
         .TheTest
         .ShouldPass<DirectOutcome>((because, _, outcome) =>
         {
@@ -138,6 +143,10 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
             because.ItsTrue($"and so does == ({outcome.PlainEquals})", mapped.Equals(outcome.PlainEquals));
             because.ItsTrue($"on the key column, read from a new TestItemColumns, IsEqualTo binds the raw value ({outcome.KeyIsEqualTo}:{outcome.KeyIsEqualTo.GetType().Name})", outcome.KeyIsEqualTo is ulong key && key == Small);
             because.ItsTrue($"and so does == ({outcome.KeyEquals}:{outcome.KeyEquals.GetType().Name})", outcome.KeyEquals is ulong equal && equal == Small);
+            because.ItsTrue($"on a foreign-key column, found through a new TestOrderLineColumns' DaoType, == binds the raw value ({outcome.ForeignKeyEquals}:{outcome.ForeignKeyEquals.GetType().Name})", outcome.ForeignKeyEquals is ulong fe && fe == Small);
+            because.ItsTrue($"and so do != ({outcome.ForeignKeyNotEquals}) and IsEqualTo ({outcome.ForeignKeyIsEqualTo})", outcome.ForeignKeyNotEquals is ulong fn && fn == Small && outcome.ForeignKeyIsEqualTo is ulong fi && fi == Small);
+            because.ItsTrue($"< binds it raw too ({outcome.ForeignKeyLess})", outcome.ForeignKeyLess == "< " + Small);
+            because.ItsTrue($"and In ({Show(outcome.ForeignKeyIn)})", outcome.ForeignKeyIn.SequenceEqual(new object[] { Small }));
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -209,7 +218,8 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
 
     private sealed record EqualityOutcome(string Column, object[] Equal, object[] NotEqual, object[] IsEqualTo, object[] IsNotEqualTo, object NonUlong);
 
-    private sealed record DirectOutcome(object PlainIsEqualTo, object PlainIsNotEqualTo, object PlainEquals, object KeyIsEqualTo, object KeyEquals);
+    private sealed record DirectOutcome(object PlainIsEqualTo, object PlainIsNotEqualTo, object PlainEquals, object KeyIsEqualTo, object KeyEquals,
+        object ForeignKeyEquals, object ForeignKeyNotEquals, object ForeignKeyIsEqualTo, string ForeignKeyLess, object[] ForeignKeyIn);
 
     private sealed record MixedOutcome(object[] Objects, object[] Longs);
 }

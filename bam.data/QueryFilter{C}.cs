@@ -45,15 +45,27 @@ namespace Bam.Data
 
         internal QueryValue ToQueryValue(ulong value)
         {
-            // A generated columns class has a KeyColumn property; a filter built directly as QueryFilter<C> doesn't, so
-            // read it from a new C instead of throwing (bam.data#96 r1).
-            QueryFilter? keyColumnFilter = this.Property<QueryFilter>("KeyColumn", false) ?? new C().Property<QueryFilter>("KeyColumn", false);
+            // A generated columns class knows its key column (KeyColumn) and its foreign keys (IsForeignKey). A filter
+            // built directly as QueryFilter<C> knows neither, so ask a C for the same column instead (bam.data#96 r1, r2).
+            QueryFilter column = Typed();
+            QueryFilter? keyColumnFilter = column.Property<QueryFilter>("KeyColumn", false);
             if (keyColumnFilter?.ColumnName?.Equals(ColumnName) == true)
             {
-                return new DaoId(value, this) { IdentifierName = keyColumnFilter.ColumnName };
+                return new DaoId(value, column) { IdentifierName = keyColumnFilter.ColumnName };
             }
 
-            return new QueryValue(value, this);
+            return new QueryValue(value, column);
+        }
+
+        private QueryFilter Typed()
+        {
+            if (GetType() == typeof(QueryFilter<C>) && new C() is QueryFilter typed)
+            {
+                typed.ColumnName = ColumnName;
+                return typed;
+            }
+
+            return this;
         }
 
         /// <summary>
