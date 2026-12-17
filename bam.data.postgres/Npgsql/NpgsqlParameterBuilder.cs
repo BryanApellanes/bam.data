@@ -20,7 +20,7 @@ namespace Bam.Data
             {
                 return BuildJsonParameter(EnsurePrefix(name, ":"), json);
             }
-            return new NpgsqlParameter(EnsurePrefix(name, ":"), value ?? DBNull.Value);
+            return new NpgsqlParameter(EnsurePrefix(name, ":"), Unsigned(value) ?? DBNull.Value);
         }
 
         public override DbParameter BuildParameter(IParameterInfo c)
@@ -33,7 +33,7 @@ namespace Bam.Data
             }
             else if (value is ulong || value is uint)
             {
-                value = Convert.ToDecimal(value);
+                value = Unsigned(value);
             }
             else if (value is Vector vector)
             {
@@ -47,6 +47,25 @@ namespace Bam.Data
             // Npgsql refuses a parameter whose Value is null and that has no type; a SQL NULL is DBNull.Value (bam.data#81).
             return new NpgsqlParameter(parameterName, value ?? DBNull.Value);
         }
+
+        /// <summary>
+        /// Binds an unsigned integer as <c>bigint</c> when it fits, the type bam.data gives key, foreign-key and mapped
+        /// ulong columns on Postgres, so a comparison uses the column's index (bam.data#91). A <c>numeric</c> parameter
+        /// makes Postgres compare <c>id::numeric</c>, which no index covers, so <c>WHERE Id = :p</c> or <c>Id &gt; :p</c>
+        /// scanned the whole table. A ulong above <see cref="long.MaxValue"/> stays <c>numeric</c>: no <c>bigint</c> holds
+        /// it, and comparing as <c>numeric</c> still gives the right answer. A plain ulong column's value has already been
+        /// mapped to a long by <see cref="Dao.MapUlongToLong"/> before it gets here, so only raw key and foreign-key values
+        /// arrive as ulong. Anything else is returned unchanged.
+        /// </summary>
+        /// <param name="value">The value to bind.</param>
+        /// <returns>A long for a uint, or for a ulong up to <see cref="long.MaxValue"/>; a decimal for a larger ulong.</returns>
+        private static object? Unsigned(object? value) => value switch
+        {
+            ulong unsigned when unsigned <= long.MaxValue => (long)unsigned,
+            ulong unsigned => (decimal)unsigned,
+            uint unsigned => (long)unsigned,
+            _ => value,
+        };
 
         /// <summary>
         /// Binds a vector as its pgvector text literal with an unknown parameter type so the
