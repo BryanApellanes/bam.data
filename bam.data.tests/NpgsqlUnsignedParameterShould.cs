@@ -50,8 +50,8 @@ public class NpgsqlUnsignedParameterShould : UnitTestMenuContainer
             new NpgsqlParameterBuilder(),
             builder => new ColumnOutcome(
                 FromFilter(builder, new TestOrderLineColumns("Id") == 42UL),
-                // == binds a foreign key raw; < and > do too once bam.data#87 (bam.data#86) lands.
-                FromFilter(builder, new TestOrderLineColumns("TestOrderId", isForeignKey: true) == 42UL),
+                FromFilter(builder, new TestOrderLineColumns("TestOrderId", isForeignKey: true) > 42UL),
+                FromFilter(builder, new TestOrderLineColumns("Id") > AboveLong),
                 FromFilter(builder, new TestOrderLineColumns("TestOrderId", isForeignKey: true) == AboveLong),
                 FromFilter(builder, new TestOrderLineColumns("Key") == 42UL)))
         .TheTest
@@ -59,6 +59,7 @@ public class NpgsqlUnsignedParameterShould : UnitTestMenuContainer
         {
             because.ItsTrue($"a key comparison binds a bigint ({Show(outcome.Key)})", 42L.Equals(outcome.Key.Value));
             because.ItsTrue($"a foreign-key comparison binds a bigint ({Show(outcome.ForeignKey)})", 42L.Equals(outcome.ForeignKey.Value));
+            because.ItsTrue($"a key range bound above long.MaxValue is saturated to long.MaxValue and binds as a bigint ({Show(outcome.KeyRangeAbove)})", long.MaxValue.Equals(outcome.KeyRangeAbove.Value));
             because.ItsTrue($"a foreign-key value above long.MaxValue stays numeric ({Show(outcome.ForeignKeyAbove)})", ((decimal)AboveLong).Equals(outcome.ForeignKeyAbove.Value));
             because.ItsTrue($"a plain column binds the long mapping it already carries ({Show(outcome.Plain)})", Dao.MapUlongToLong(42UL).Equals(outcome.Plain.Value));
         })
@@ -77,5 +78,5 @@ public class NpgsqlUnsignedParameterShould : UnitTestMenuContainer
     private sealed record UnsignedOutcome(NpgsqlParameter Small, NpgsqlParameter AtMax, NpgsqlParameter AboveMax, NpgsqlParameter UlongMax,
         NpgsqlParameter Uint, NpgsqlParameter Long, NpgsqlParameter ByName);
 
-    private sealed record ColumnOutcome(NpgsqlParameter Key, NpgsqlParameter ForeignKey, NpgsqlParameter ForeignKeyAbove, NpgsqlParameter Plain);
+    private sealed record ColumnOutcome(NpgsqlParameter Key, NpgsqlParameter ForeignKey, NpgsqlParameter KeyRangeAbove, NpgsqlParameter ForeignKeyAbove, NpgsqlParameter Plain);
 }

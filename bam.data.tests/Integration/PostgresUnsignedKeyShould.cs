@@ -47,9 +47,10 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
 
                 ulong first = ids[0];
                 ulong second = ids[1];
-                // Rows are checked with ==: on this base a key's < and > still bind the long mapping (bam.data#86, fixed in
-                // bam.data#87), which this change doesn't touch.
                 return new KeyOutcome(
+                    TestItem.Where(c => c.Id > first, null, database).Count,
+                    TestItem.Where(c => c.Id < AboveLong, null, database).Count,
+                    TestItem.Where(c => c.Id > AboveLong, null, database).Count,
                     TestItem.Where(c => c.Id == first, null, database).Select(item => item.Name).SingleOrDefault(),
                     TestItem.Where(c => c.Id == second, null, database).Select(item => item.Name).SingleOrDefault(),
                     TestItem.GetById(second, database)?.Name,
@@ -60,6 +61,9 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
         .TheTest
         .ShouldPass<KeyOutcome>((because, _, outcome) =>
         {
+            because.ItsTrue($"Id > the first key finds the other two ({outcome.AboveFirst})", outcome.AboveFirst == 2);
+            because.ItsTrue($"Id < a bound above long.MaxValue finds every row ({outcome.BelowAboveLong})", outcome.BelowAboveLong == 3);
+            because.ItsTrue($"and Id > it finds none ({outcome.AboveAboveLong})", outcome.AboveAboveLong == 0);
             because.ItsTrue($"Id == each key finds its row ({outcome.EqualFirst}, {outcome.EqualSecond})", outcome.EqualFirst == "first" && outcome.EqualSecond == "second");
             because.ItsTrue($"and so does GetById ({outcome.ById})", outcome.ById == "second");
             because.ItsTrue($"a key above long.MaxValue, bound as numeric, matches nothing and doesn't throw ({outcome.EqualAboveLong})", outcome.EqualAboveLong == 0);
@@ -95,5 +99,5 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
         return string.Join(" | ", lines);
     }
 
-    private sealed record KeyOutcome(string? EqualFirst, string? EqualSecond, string? ById, int EqualAboveLong, string BuilderPlan, string NumericPlan);
+    private sealed record KeyOutcome(int AboveFirst, int BelowAboveLong, int AboveAboveLong, string? EqualFirst, string? EqualSecond, string? ById, int EqualAboveLong, string BuilderPlan, string NumericPlan);
 }
