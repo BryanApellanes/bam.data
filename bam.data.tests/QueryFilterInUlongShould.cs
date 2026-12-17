@@ -119,6 +119,31 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void BindUlongOnAFilterBuiltDirectly()
+    {
+        When.A<QueryFilter<TestItemColumns>>("is built directly, with no KeyColumn property of its own, and compared with ulongs (bam.data#96 r1)",
+            new QueryFilter<TestItemColumns>("Age"),
+            (_) => new DirectOutcome(
+                EqualValue(new QueryFilter<TestItemColumns>("Age").IsEqualTo(Small)),
+                EqualValue(new QueryFilter<TestItemColumns>("Age").IsNotEqualTo(Small)),
+                EqualValue(new QueryFilter<TestItemColumns>("Age") == Small),
+                EqualValue(new QueryFilter<TestItemColumns>("Id").IsEqualTo(Small)),
+                EqualValue(new QueryFilter<TestItemColumns>("Id") == Small)))
+        .TheTest
+        .ShouldPass<DirectOutcome>((because, _, outcome) =>
+        {
+            object mapped = Small.MapToLong();
+            because.ItsTrue($"on a plain column, IsEqualTo binds the long mapping ({outcome.PlainIsEqualTo})", mapped.Equals(outcome.PlainIsEqualTo));
+            because.ItsTrue($"IsNotEqualTo does too ({outcome.PlainIsNotEqualTo})", mapped.Equals(outcome.PlainIsNotEqualTo));
+            because.ItsTrue($"and so does == ({outcome.PlainEquals})", mapped.Equals(outcome.PlainEquals));
+            because.ItsTrue($"on the key column, read from a new TestItemColumns, IsEqualTo binds the raw value ({outcome.KeyIsEqualTo}:{outcome.KeyIsEqualTo.GetType().Name})", outcome.KeyIsEqualTo is ulong key && key == Small);
+            because.ItsTrue($"and so does == ({outcome.KeyEquals}:{outcome.KeyEquals.GetType().Name})", outcome.KeyEquals is ulong equal && equal == Small);
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void LeaveNonUlongInValuesAlone()
     {
         When.A<TestOrderLineColumns>("builds an In over strings and longs on a plain column",
@@ -183,6 +208,8 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     private sealed record RelationalOutcome(string Column, object[] Equal, object[] Ulong, object[] Nullable);
 
     private sealed record EqualityOutcome(string Column, object[] Equal, object[] NotEqual, object[] IsEqualTo, object[] IsNotEqualTo, object NonUlong);
+
+    private sealed record DirectOutcome(object PlainIsEqualTo, object PlainIsNotEqualTo, object PlainEquals, object KeyIsEqualTo, object KeyEquals);
 
     private sealed record MixedOutcome(object[] Objects, object[] Longs);
 }

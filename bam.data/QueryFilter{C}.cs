@@ -45,8 +45,10 @@ namespace Bam.Data
 
         internal QueryValue ToQueryValue(ulong value)
         {
-            QueryFilter? keyColumnFilter = this.Property<QueryFilter>("KeyColumn");
-            if ((keyColumnFilter?.ColumnName?.Equals(ColumnName))!.Value)
+            // A generated columns class has a KeyColumn property; a filter built directly as QueryFilter<C> doesn't, so
+            // read it from a new C instead of throwing (bam.data#96 r1).
+            QueryFilter? keyColumnFilter = this.Property<QueryFilter>("KeyColumn", false) ?? new C().Property<QueryFilter>("KeyColumn", false);
+            if (keyColumnFilter?.ColumnName?.Equals(ColumnName) == true)
             {
                 return new DaoId(value, this) { IdentifierName = keyColumnFilter.ColumnName };
             }
@@ -168,7 +170,7 @@ namespace Bam.Data
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "=", Bound(value)));
+            this.Add(new Comparison(ColumnName, "=", ToQueryValue(value).GetValue()));
             return this;
         }
 
@@ -180,13 +182,13 @@ namespace Bam.Data
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsNotEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "<>", Bound(value)));
+            this.Add(new Comparison(ColumnName, "<>", ToQueryValue(value).GetValue()));
             return this;
         }
 
-        private object Bound(object value)
+        private QueryValue ToQueryValue(object value)
         {
-            return value is ulong unsigned ? ToQueryValue(unsigned).GetValue() : Query.Value(value).GetValue();
+            return value is ulong unsigned ? ToQueryValue(unsigned) : Query.Value(value);
         }
 
         /// <summary>
