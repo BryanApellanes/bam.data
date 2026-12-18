@@ -205,6 +205,18 @@ namespace Bam.Data
             this.Add(new ContainsComparison(this.ColumnName, value));
             return this;
         }
+
+        /// <summary>
+        /// Adds a comparison that matches values containing <paramref name="value"/> literally, ignoring case, the same way on
+        /// every provider (<see cref="ContainsIgnoringCaseComparison"/>).
+        /// </summary>
+        /// <param name="value">The text to find.</param>
+        /// <returns>This QueryFilter instance for method chaining.</returns>
+        public QueryFilter ContainsIgnoringCase(object value)
+        {
+            this.Add(new ContainsIgnoringCaseComparison(this.ColumnName, value));
+            return this;
+        }
 		/// <summary>
 		/// Adds an IN comparison that matches any of the specified values.
 		/// </summary>
