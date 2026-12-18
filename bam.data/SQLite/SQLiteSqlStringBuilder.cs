@@ -119,6 +119,12 @@ namespace Bam.Data
         {
             Builder.AppendFormat("DROP TABLE IF EXISTS {0}", tableName);
             Go();
+            // the table's triggers go with it; its recorded vector widths don't (bam.data#6)
+            foreach (string statement in SQLiteVectorWidths.GetDropStatements(tableName))
+            {
+                Builder.Append(statement);
+                Go();
+            }
             return this;
         }
 
@@ -161,8 +167,8 @@ namespace Bam.Data
 
         /// <summary>
         /// Renders a vector column as a BLOB of little-endian float32 components (<see cref="VectorBlobEncoding"/>,
-        /// bam.data#6). A fixed width adds a CHECK on the BLOB's length, so SQLite itself refuses a value of the wrong
-        /// width; an open width (<see cref="VectorColumnAttribute.IsOpenWidth"/>) adds none.
+        /// bam.data#6). A fixed width adds a CHECK that the value is a BLOB of that length, so SQLite itself refuses a
+        /// value of the wrong width or type; an open width (<see cref="VectorColumnAttribute.IsOpenWidth"/>) adds none.
         /// </summary>
         /// <param name="column">The vector column.</param>
         /// <returns>The column definition.</returns>
@@ -170,7 +176,7 @@ namespace Bam.Data
         {
             int dimensions = GetVectorDimensions(column);
             string check = dimensions > 0
-                ? string.Format(" CHECK (\"{0}\" IS NULL OR length(\"{0}\") = {1})", column.Name, dimensions * VectorBlobEncoding.BytesPerComponent)
+                ? string.Format(" CHECK (\"{0}\" IS NULL OR (typeof(\"{0}\") = 'blob' AND length(\"{0}\") = {1}))", column.Name, dimensions * VectorBlobEncoding.BytesPerComponent)
                 : string.Empty;
             return string.Format("\"{0}\" BLOB{1}{2}", column.Name, column.AllowNull ? "" : " NOT NULL", check);
         }

@@ -53,9 +53,9 @@ public class SqliteVectorShould : UnitTestMenuContainer
         .TheTest
         .ShouldPass<DdlOutcome>((because, _, outcome) =>
         {
-            because.ItsTrue($"fixed width checks 4 bytes a component ({outcome.Fixed})", outcome.Fixed == "\"Embedding\" BLOB CHECK (\"Embedding\" IS NULL OR length(\"Embedding\") = 12)");
+            because.ItsTrue($"fixed width checks 4 bytes a component ({outcome.Fixed})", outcome.Fixed == "\"Embedding\" BLOB CHECK (\"Embedding\" IS NULL OR (typeof(\"Embedding\") = 'blob' AND length(\"Embedding\") = 12))");
             because.ItsTrue($"open width has no check ({outcome.Open})", outcome.Open == "\"Embedding\" BLOB");
-            because.ItsTrue($"NOT NULL is kept ({outcome.Required})", outcome.Required == "\"E\" BLOB NOT NULL CHECK (\"E\" IS NULL OR length(\"E\") = 8)");
+            because.ItsTrue($"NOT NULL is kept ({outcome.Required})", outcome.Required == "\"E\" BLOB NOT NULL CHECK (\"E\" IS NULL OR (typeof(\"E\") = 'blob' AND length(\"E\") = 8))");
             because.ItsTrue($"a vector index writes nothing ({outcome.IndexDdl})", !outcome.IndexDdl.Contains("ivfflat") && !outcome.IndexDdl.Contains("Embedding"));
             because.ItsTrue("any other index with access-method options is still refused", outcome.OtherAccessMethodRefused);
         })
