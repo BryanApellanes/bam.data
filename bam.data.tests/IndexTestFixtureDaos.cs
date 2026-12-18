@@ -59,7 +59,7 @@ namespace Bam.Tests
         [Index(Order = SortOrder.Descending)]
         public DateTime CreatedAt
         {
-            get => GetDateTimeValue("CreatedAt");
+            get => GetDateTimeValue("CreatedAt") ?? DateTime.MinValue;
             set => SetValue("CreatedAt", value!);
         }
 
@@ -151,7 +151,7 @@ namespace Bam.Tests
         [Column(Name = "CreatedAt", DbDataType = "DateTime", AllowNull = true)]
         public DateTime CreatedAt
         {
-            get => GetDateTimeValue("CreatedAt");
+            get => GetDateTimeValue("CreatedAt") ?? DateTime.MinValue;
             set => SetValue("CreatedAt", value!);
         }
     }

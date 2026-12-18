@@ -1879,7 +1879,14 @@ namespace Bam.Data
             return null;
         }
 
-        protected DateTime GetDateTimeValue(string columnName)
+        /// <summary>
+        /// Gets the value of the specified column as a <see cref="DateTime"/>, or null when the column is NULL, so a
+        /// nullable property round-trips null like the other typed getters (bam.data#112). Reads a stored
+        /// <see cref="DateTime"/>, an OLE Automation date (<see cref="double"/>) or date text.
+        /// </summary>
+        /// <param name="columnName">The column name.</param>
+        /// <returns>The value, or null.</returns>
+        protected DateTime? GetDateTimeValue(string columnName)
         {
             object val = GetCurrentValue(columnName);
             if (val != null && val != DBNull.Value)
@@ -1897,10 +1904,7 @@ namespace Bam.Data
                     return (DateTime)val;
                 }
             }
-            else
-            {
-                return DateTime.MinValue;
-            }
+            return null;
         }
 
         /// <summary>
