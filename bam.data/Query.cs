@@ -17,6 +17,11 @@ namespace Bam.Data
         /// Convenience entry point to
         /// creating a QueryFilter
         /// </summary>
+        /// <remarks>
+        /// The filter is untyped: it binds a <see cref="ulong"/> raw, as a key or foreign-key column holds it. Compare a
+        /// plain <see cref="ulong"/> column through the generated <see cref="QueryFilter{C}"/> columns class instead,
+        /// which binds by column kind (bam.data#93).
+        /// </remarks>
         /// <param name="columnName"></param>
         /// <returns></returns>
 		public static QueryFilter Where(string columnName)

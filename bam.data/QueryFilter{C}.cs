@@ -69,31 +69,68 @@ namespace Bam.Data
         }
 
         /// <summary>
-        /// Adds a relational comparison with a <see cref="ulong"/> bound, binding it the way <c>==</c> and <c>In</c> do
-        /// (bam.data#86, #57): mapped to <see cref="long"/> for a plain column, as ulong columns are stored, and raw for a
-        /// key or foreign-key column. Mapping it on every column made <c>Id &gt; n</c> compare against a value near
-        /// <see cref="long.MinValue"/>, so it matched every row.
+        /// Adds a comparison with a <see cref="ulong"/> value and returns this filter typed, for the operators; the
+        /// binding is <see cref="AddUlongComparison"/>'s. Before bam.data#86 a range bound was mapped on every column,
+        /// so <c>Id &gt; n</c> compared against a value near <see cref="long.MinValue"/> and matched every row.
         /// </summary>
-        /// <remarks>
-        /// A key or foreign-key column holds signed 64-bit values, so a raw bound above <see cref="long.MaxValue"/> lies
-        /// past every stored value. Bound as is, a provider would read it as a negative or out-of-range number and invert
-        /// the comparison. It is saturated instead: <c>&gt;</c> and <c>&gt;=</c> become <c>&gt; long.MaxValue</c>, which
-        /// matches nothing, and <c>&lt;</c> and <c>&lt;=</c> become <c>&lt;= long.MaxValue</c>, which matches everything.
-        /// </remarks>
-        /// <param name="oper">The operator: <c>&lt;</c>, <c>&gt;</c>, <c>&lt;=</c> or <c>&gt;=</c>.</param>
-        /// <param name="value">The bound.</param>
+        /// <param name="oper">The operator: <c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&gt;</c>, <c>&lt;=</c> or <c>&gt;=</c>.</param>
+        /// <param name="value">The value.</param>
         /// <returns>This filter.</returns>
-        internal QueryFilter<C> AddUlongRange(string oper, ulong value)
+        internal QueryFilter<C> AddUlong(string oper, ulong value)
+        {
+            AddUlongComparison(oper, value);
+            return this;
+        }
+
+        /// <summary>
+        /// Adds a comparison with a <see cref="ulong"/> value, bound by this column's kind: mapped to
+        /// <see cref="long"/> for a plain column, as ulong columns are stored, and raw for a key or foreign-key column.
+        /// A raw value above <see cref="long.MaxValue"/> is saturated (<see cref="QueryFilter.SaturateRawUlong"/>), so
+        /// an equality matches nothing instead of scanning and a range doesn't invert (bam.data#86, #93).
+        /// </summary>
+        /// <param name="oper">The operator: <c>=</c>, <c>&lt;&gt;</c>, <c>&lt;</c>, <c>&gt;</c>, <c>&lt;=</c> or <c>&gt;=</c>.</param>
+        /// <param name="value">The value.</param>
+        /// <returns>This filter.</returns>
+        internal override QueryFilter AddUlongComparison(string oper, ulong value)
         {
             object bound = ToQueryValue(value).GetValue();
-            if (bound is ulong raw && raw > long.MaxValue)
-            {
-                oper = oper == ">" || oper == ">=" ? ">" : "<=";
-                bound = long.MaxValue;
-            }
-
+            SaturateRawUlong(ref oper, ref bound);
             Add(new Comparison(ColumnName, oper, bound));
             return this;
+        }
+
+        /// <summary>
+        /// Binds each value of an <c>In</c> list: a <see cref="ulong"/> by this column's kind, anything else unchanged.
+        /// A raw <see cref="ulong"/> above <see cref="long.MaxValue"/> can't equal a stored key, so it is left out
+        /// rather than bound as a number that makes the lookup scan the table (bam.data#93).
+        /// </summary>
+        private object[] BindInValues(IEnumerable<object> values)
+        {
+            List<object> bound = new List<object>();
+            foreach (object value in values)
+            {
+                object binding = value is ulong unsigned ? ToQueryValue(unsigned).GetValue() : value;
+                if (binding is ulong raw && raw > long.MaxValue)
+                {
+                    continue;
+                }
+
+                bound.Add(binding);
+            }
+
+            return bound.ToArray();
+        }
+
+        private void AddIn(object[] bound)
+        {
+            if (bound.Length == 0)
+            {
+                // Every value was out of range, so nothing can match.
+                Add(new Comparison(ColumnName, ">", long.MaxValue));
+                return;
+            }
+
+            Add(new InComparison(ColumnName, bound));
         }
 
         internal new QueryFilter<C> AddRange(IEnumerable<IFilterToken> filters)
@@ -182,7 +219,12 @@ namespace Bam.Data
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "=", ToQueryValue(value).GetValue()));
+            if (value is ulong unsigned)
+            {
+                return AddUlongComparison("=", unsigned);
+            }
+
+            this.Add(new Comparison(ColumnName, "=", Query.Value(value).GetValue()));
             return this;
         }
 
@@ -194,13 +236,13 @@ namespace Bam.Data
         /// <returns>This QueryFilter instance for method chaining.</returns>
         public override QueryFilter IsNotEqualTo(object value)
         {
-            this.Add(new Comparison(ColumnName, "<>", ToQueryValue(value).GetValue()));
-            return this;
-        }
+            if (value is ulong unsigned)
+            {
+                return AddUlongComparison("<>", unsigned);
+            }
 
-        private QueryValue ToQueryValue(object value)
-        {
-            return value is ulong unsigned ? ToQueryValue(unsigned) : Query.Value(value);
+            this.Add(new Comparison(ColumnName, "<>", Query.Value(value).GetValue()));
+            return this;
         }
 
         /// <summary>
@@ -225,13 +267,15 @@ namespace Bam.Data
         /// </summary>
         /// <remarks>
         /// Boxed <see cref="ulong"/> values are bound the way <c>==</c> binds them: mapped to <see cref="long"/> for a
-        /// plain column, raw for a key or foreign-key column (bam.data#54). Other values pass through unchanged.
+        /// plain column, raw for a key or foreign-key column (bam.data#54). Other values pass through unchanged. A raw
+        /// key or foreign-key value above <see cref="long.MaxValue"/> can't match a stored key, so it is left out; when
+        /// no value is left, the filter matches nothing (bam.data#93).
         /// </remarks>
         public new QueryFilter<C> In(params object[] values)
         {
             if (values != null && values.Length > 0)
             {
-                Add(new InComparison(ColumnName, values.Select(value => value is ulong unsigned ? ToQueryValue(unsigned).GetValue() : value).ToArray()));
+                AddIn(BindInValues(values));
             }
             return this;
         }
@@ -244,13 +288,15 @@ namespace Bam.Data
         /// <remarks>
         /// Each value is bound the way <c>==</c> binds it: mapped to <see cref="long"/> for a plain column, as
         /// <see cref="ulong"/> columns are stored, and raw for a key or foreign-key column. Binding the raw values made an
-        /// <c>In</c> over a plain <see cref="ulong"/> column match nothing (bam.data#54).
+        /// <c>In</c> over a plain <see cref="ulong"/> column match nothing (bam.data#54). A raw key or foreign-key value
+        /// above <see cref="long.MaxValue"/> can't match a stored key, so it is left out; when no value is left, the
+        /// filter matches nothing (bam.data#93).
         /// </remarks>
         public QueryFilter<C> In(ulong[] values)
         {
             if (values != null && values.Length > 0)
             {
-                Add(new InComparison(ColumnName, values.Select(value => ToQueryValue(value).GetValue()).ToArray()));
+                AddIn(BindInValues(values.Cast<object>()));
             }
             return this;
         }
@@ -346,16 +392,12 @@ namespace Bam.Data
 
         public static QueryFilter<C> operator !=(QueryFilter<C> c, ulong value)
         {
-            Comparison comp = new Comparison(c.ColumnName, "<>", c.ToQueryValue(value).GetValue());
-            c.Add(comp);
-            return c;
+            return c.AddUlong("<>", value);
         }
 
         public static QueryFilter<C> operator ==(QueryFilter<C> c, ulong value)
         {
-            Comparison comp = new Comparison(c.ColumnName, "=", c.ToQueryValue(value).GetValue());
-            c.Add(comp);
-            return c;
+            return c.AddUlong("=", value);
         }
 
         public static QueryFilter<C> operator ==(QueryFilter<C> c, int value)
@@ -433,44 +475,64 @@ namespace Bam.Data
 
         public static QueryFilter<C> operator <(QueryFilter<C> c, ulong value)
         {
-            return c.AddUlongRange("<", value);
+            return c.AddUlong("<", value);
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, ulong value)
         {
-            return c.AddUlongRange(">", value);
+            return c.AddUlong(">", value);
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, ulong value)
         {
-            return c.AddUlongRange("<=", value);
+            return c.AddUlong("<=", value);
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, ulong value)
         {
-            return c.AddUlongRange(">=", value);
+            return c.AddUlong(">=", value);
         }
 
         public static QueryFilter<C> operator <(QueryFilter<C> c, object value)
         {
+            if (value is ulong unsigned)
+            {
+                return c.AddUlong("<", unsigned);
+            }
+
             c.Add(new Comparison(c.ColumnName, "<", value));
             return c;
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, object value)
         {
+            if (value is ulong unsigned)
+            {
+                return c.AddUlong(">", unsigned);
+            }
+
             c.Add(new Comparison(c.ColumnName, ">", value));
             return c;
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, object value)
         {
+            if (value is ulong unsigned)
+            {
+                return c.AddUlong("<=", unsigned);
+            }
+
             c.Add(new Comparison(c.ColumnName, "<=", value));
             return c;
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, object value)
         {
+            if (value is ulong unsigned)
+            {
+                return c.AddUlong(">=", unsigned);
+            }
+
             c.Add(new Comparison(c.ColumnName, ">=", value));
             return c;
         }
@@ -655,7 +717,7 @@ namespace Bam.Data
             }
             else
             {
-                c.Add(new Comparison(c.ColumnName, "=", c.ToQueryValue(value.Value).GetValue()));
+                c.AddUlong("=", value.Value);
             }
             return c;
         }
@@ -668,29 +730,57 @@ namespace Bam.Data
             }
             else
             {
-                c.Add(new Comparison(c.ColumnName, "<>", c.ToQueryValue(value.Value).GetValue()));
+                c.AddUlong("<>", value.Value);
             }
             return c;
         }
 
         public static QueryFilter<C> operator <(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlongRange("<", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, "<", value!));
+                return c;
+            }
+
+            return c.AddUlong("<", value.Value);
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlongRange(">", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, ">", value!));
+                return c;
+            }
+
+            return c.AddUlong(">", value.Value);
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlongRange("<=", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, "<=", value!));
+                return c;
+            }
+
+            return c.AddUlong("<=", value.Value);
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlongRange(">=", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, ">=", value!));
+                return c;
+            }
+
+            return c.AddUlong(">=", value.Value);
         }
 
         public static QueryFilter<C> operator ==(QueryFilter<C> c, decimal? value)

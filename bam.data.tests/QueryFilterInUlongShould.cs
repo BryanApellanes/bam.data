@@ -35,17 +35,23 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
         {
             foreach (BindingOutcome outcome in outcomes)
             {
-                because.ItsTrue($"{outcome.Column}: In(ulong[]) binds what == binds ({Show(outcome.InUlong)} vs {Show(outcome.Equal)})",
-                    outcome.InUlong.SequenceEqual(outcome.Equal));
-                because.ItsTrue($"{outcome.Column}: In(params object[]) with boxed ulongs does too ({Show(outcome.InObject)})",
-                    outcome.InObject.SequenceEqual(outcome.Equal));
+                because.ItsTrue($"{outcome.Column}: In(ulong[]) binds what == binds ({Show(outcome.InUlong)} vs {outcome.SmallEqual})",
+                    outcome.InUlong[0].Equals(outcome.SmallEqual));
+                because.ItsTrue($"{outcome.Column}: In(params object[]) with boxed ulongs binds what In(ulong[]) binds ({Show(outcome.InObject)})",
+                    outcome.InObject.SequenceEqual(outcome.InUlong));
             }
 
             BindingOutcome plain = outcomes.Single(outcome => outcome.Column == "plain");
-            because.ItsTrue("a plain column binds the long mapping, including values at and above 2^63",
-                plain.Equal.SequenceEqual(new object[] { Small.MapToLong(), Large.MapToLong() }));
-            BindingOutcome foreignKey = outcomes.Single(outcome => outcome.Column == "foreign key");
-            because.ItsTrue("a foreign-key column binds the raw values", foreignKey.Equal.SequenceEqual(new object[] { Small, Large }));
+            because.ItsTrue($"a plain column binds the long mapping, including values at and above 2^63 ({Show(plain.InUlong)}; {plain.LargeEqual})",
+                plain.InUlong.SequenceEqual(new object[] { Small.MapToLong(), Large.MapToLong() }) && plain.LargeEqual == "= " + Large.MapToLong()
+                && plain.InOnlyLarge == "IN " + Large.MapToLong());
+            foreach (BindingOutcome raw in outcomes.Where(outcome => outcome.Column != "plain"))
+            {
+                because.ItsTrue($"a {raw.Column} column binds the raw value below 2^63 ({raw.SmallEqual}:{raw.SmallEqual.GetType().Name})", raw.SmallEqual is ulong small && small == Small);
+                because.ItsTrue($"a {raw.Column} column's == above 2^63 matches nothing, without scanning ({raw.LargeEqual}) (bam.data#93)", raw.LargeEqual == "> " + long.MaxValue);
+                because.ItsTrue($"a {raw.Column} column's In leaves out a value above 2^63 ({Show(raw.InUlong)})", raw.InUlong.SequenceEqual(new object[] { Small }));
+                because.ItsTrue($"and matches nothing when no value is left ({raw.InOnlyLarge})", raw.InOnlyLarge == "> " + long.MaxValue);
+            }
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -109,9 +115,10 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
             }
 
             EqualityOutcome key = outcomes.Single(outcome => outcome.Column == "key");
-            because.ItsTrue($"a key column binds the raw values ({Show(key.IsEqualTo)})", key.IsEqualTo.SequenceEqual(new object[] { Small, Large }));
+            because.ItsTrue($"a key column binds the raw value, and saturates one above 2^63 ({Show(key.IsEqualTo)}; {Show(key.IsNotEqualTo)})",
+                key.IsEqualTo.SequenceEqual(new object[] { "= " + Small, "> " + long.MaxValue }) && key.IsNotEqualTo.SequenceEqual(new object[] { "<> " + Small, "<= " + long.MaxValue }));
             EqualityOutcome plain = outcomes.Single(outcome => outcome.Column == "plain");
-            because.ItsTrue($"a plain column binds the long mapping ({Show(plain.IsEqualTo)})", plain.IsEqualTo.SequenceEqual(new object[] { Small.MapToLong(), Large.MapToLong() }));
+            because.ItsTrue($"a plain column binds the long mapping ({Show(plain.IsEqualTo)})", plain.IsEqualTo.SequenceEqual(new object[] { "= " + Small.MapToLong(), "= " + Large.MapToLong() }));
             because.ItsTrue($"a value that isn't a ulong passes through ({string.Join(",", outcomes.Select(o => o.NonUlong))})", outcomes.All(o => o.NonUlong.Equals(5L)));
         })
         .SoBeHappy()
@@ -153,6 +160,100 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void CompareBoxedUlongsLikeUlongs()
+    {
+        When.A<TestOrderLineColumns>("compares what <, >, <= and >= bind for a boxed ulong with what they bind for a ulong on plain, key and foreign-key columns (bam.data#93)",
+            new TestOrderLineColumns("Key"),
+            (_) => new List<BoxedOutcome>
+            {
+                Boxed("plain", () => new TestOrderLineColumns("Key")),
+                Boxed("key", () => new TestOrderLineColumns("Id")),
+                Boxed("foreign key", () => new TestOrderLineColumns("TestOrderId", isForeignKey: true)),
+            })
+        .TheTest
+        .ShouldPass<List<BoxedOutcome>>((because, _, outcomes) =>
+        {
+            foreach (BoxedOutcome outcome in outcomes)
+            {
+                because.ItsTrue($"{outcome.Column}: a boxed ulong binds what the ulong binds ({Show(outcome.Object)} vs {Show(outcome.Ulong)})", outcome.Object.SequenceEqual(outcome.Ulong));
+                because.ItsTrue($"{outcome.Column}: a value that isn't a ulong passes through ({outcome.NonUlong})", outcome.NonUlong == "< 5");
+            }
+
+            BoxedOutcome key = outcomes.Single(outcome => outcome.Column == "key");
+            because.ItsTrue($"on a key column, > a boxed bound above 2^63 matches nothing instead of every row ({key.Object[5]})", key.Object[5] == "> " + long.MaxValue);
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void BindUlongOnAnUntypedFilter()
+    {
+        When.A<QueryFilter>("is an untyped QueryFilter, or a typed one held as a QueryFilter, compared with ulongs (bam.data#93)",
+            new QueryFilter("Id"),
+            (_) =>
+            {
+                ulong? large = Large;
+                return new UntypedOutcome(
+                    EqualValue(new QueryFilter("Id") == Small),
+                    EqualValue(new QueryFilter("Id").IsEqualTo(Small)),
+                    new[]
+                    {
+                        Bound(new QueryFilter("Id") == Large), Bound(new QueryFilter("Id") != Large), Bound(new QueryFilter("Id") < Large),
+                        Bound(new QueryFilter("Id") > Large), Bound(new QueryFilter("Id") <= Large), Bound(new QueryFilter("Id") >= Large),
+                    },
+                    new[] { Bound(new QueryFilter("Id") == large), Bound(new QueryFilter("Id") > large), Bound(new QueryFilter("Id").IsEqualTo(Large)) },
+                    Bound(new QueryFilter("Id") >= Small),
+                    EqualValue(new QueryFilter("Id").IsEqualTo(5L)),
+                    new[] { Bound(Held(new TestOrderLineColumns("Key")) == Small), Bound(Held(new TestOrderLineColumns("Key")) < Large) },
+                    Bound(Held(new TestOrderLineColumns("Id")) == Large));
+            })
+        .TheTest
+        .ShouldPass<UntypedOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"== binds the value raw, as a key column holds it ({outcome.EqualsValue}:{outcome.EqualsValue.GetType().Name})", outcome.EqualsValue is ulong equal && equal == Small);
+            because.ItsTrue($"and so does IsEqualTo, which mapped it before ({outcome.IsEqualTo}:{outcome.IsEqualTo.GetType().Name})", outcome.IsEqualTo is ulong isEqual && isEqual == Small);
+            because.ItsTrue($"above 2^63 every operator saturates ({string.Join(", ", outcome.Large)})", outcome.Large.SequenceEqual(new[]
+            {
+                "> " + long.MaxValue, "<= " + long.MaxValue, "<= " + long.MaxValue, "> " + long.MaxValue, "<= " + long.MaxValue, "> " + long.MaxValue,
+            }));
+            because.ItsTrue($"and so do ulong? and IsEqualTo ({string.Join(", ", outcome.LargeOther)})", outcome.LargeOther.All(bound => bound == "> " + long.MaxValue));
+            because.ItsTrue($"below 2^63 a range keeps its operator ({outcome.SmallRange})", outcome.SmallRange == ">= " + Small);
+            because.ItsTrue($"a value that isn't a ulong passes through ({outcome.NonUlong})", outcome.NonUlong.Equals(5L));
+            because.ItsTrue($"a plain typed column held as a QueryFilter still binds the long mapping ({string.Join(", ", outcome.HeldPlain)})",
+                outcome.HeldPlain.SequenceEqual(new[] { "= " + Small.MapToLong(), "< " + Large.MapToLong() }));
+            because.ItsTrue($"and a key column held as one still saturates ({outcome.HeldKey})", outcome.HeldKey == "> " + long.MaxValue);
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void PassANullUlongBoundThroughOnATypedFilter()
+    {
+        When.A<TestOrderLineColumns>("compares a typed column with a null ulong? bound, as the untyped operators already allow (bam.data#98 r1)",
+            new TestOrderLineColumns("Key"),
+            (_) =>
+            {
+                ulong? none = null;
+                return new[]
+                {
+                    Bound(new TestOrderLineColumns("Key") < none), Bound(new TestOrderLineColumns("Key") > none),
+                    Bound(new TestOrderLineColumns("Key") <= none), Bound(new TestOrderLineColumns("Key") >= none),
+                    Bound(new QueryFilter("Key") < none),
+                };
+            })
+        .TheTest
+        .ShouldPass<string[]>((because, _, bounds) =>
+        {
+            because.ItsTrue($"each operator keeps its token and passes the null through instead of throwing ({string.Join(", ", bounds)})",
+                bounds.SequenceEqual(new[] { "< ", "> ", "<= ", ">= ", "< " }));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void LeaveNonUlongInValuesAlone()
     {
         When.A<TestOrderLineColumns>("builds an In over strings and longs on a plain column",
@@ -172,17 +273,39 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
 
     private static BindingOutcome Bindings(string name, Func<TestOrderLineColumns> column) => new BindingOutcome(
         name,
-        new object[] { EqualValue(column() == Small), EqualValue(column() == Large) },
+        EqualValue(column() == Small),
+        Bound(column() == Large),
         InValues(column().In(new[] { Small, Large })),
-        InValues(column().In(new object[] { Small, Large })));
+        InValues(column().In(new object[] { Small, Large })),
+        Describe(column().In(new[] { Large })));
 
     private static EqualityOutcome Equality(string name, Func<TestOrderLineColumns> column) => new EqualityOutcome(
         name,
-        new object[] { EqualValue(column() == Small), EqualValue(column() == Large) },
-        new object[] { EqualValue(column() != Small), EqualValue(column() != Large) },
-        new object[] { EqualValue(column().IsEqualTo(Small)), EqualValue(column().IsEqualTo(Large)) },
-        new object[] { EqualValue(column().IsNotEqualTo(Small)), EqualValue(column().IsNotEqualTo(Large)) },
+        new object[] { Bound(column() == Small), Bound(column() == Large) },
+        new object[] { Bound(column() != Small), Bound(column() != Large) },
+        new object[] { Bound(column().IsEqualTo(Small)), Bound(column().IsEqualTo(Large)) },
+        new object[] { Bound(column().IsNotEqualTo(Small)), Bound(column().IsNotEqualTo(Large)) },
         EqualValue(column().IsEqualTo(5L)));
+
+    private static BoxedOutcome Boxed(string name, Func<TestOrderLineColumns> column) => new BoxedOutcome(
+        name,
+        new[] { Small, Large }.SelectMany(value => new[]
+        {
+            Bound(column() < value), Bound(column() > value), Bound(column() <= value), Bound(column() >= value),
+        }).ToArray(),
+        new object[] { Small, Large }.SelectMany(value => new[]
+        {
+            Bound(column() < value), Bound(column() > value), Bound(column() <= value), Bound(column() >= value),
+        }).ToArray(),
+        Bound(column() < (object)5L));
+
+    private static QueryFilter Held(QueryFilter filter) => filter;
+
+    private static string Describe(QueryFilter filter)
+    {
+        IFilterToken token = filter.Filters.Single();
+        return token is InComparison inComparison ? "IN " + string.Join(",", inComparison.Values) : Bound(filter);
+    }
 
     private static RelationalOutcome Relational(string name, Func<TestOrderLineColumns> column)
     {
@@ -212,7 +335,11 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
 
     private static string Show(object[] values) => string.Join(",", values.Select(value => $"{value}:{value.GetType().Name}"));
 
-    private sealed record BindingOutcome(string Column, object[] Equal, object[] InUlong, object[] InObject);
+    private sealed record BindingOutcome(string Column, object SmallEqual, string LargeEqual, object[] InUlong, object[] InObject, string InOnlyLarge);
+
+    private sealed record BoxedOutcome(string Column, string[] Ulong, string[] Object, string NonUlong);
+
+    private sealed record UntypedOutcome(object EqualsValue, object IsEqualTo, string[] Large, string[] LargeOther, string SmallRange, object NonUlong, string[] HeldPlain, string HeldKey);
 
     private sealed record RelationalOutcome(string Column, object[] Equal, object[] Ulong, object[] Nullable);
 

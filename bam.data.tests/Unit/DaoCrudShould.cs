@@ -451,8 +451,64 @@ public class DaoCrudShould : UnitTestMenuContainer
         .UnlessItFailed();
     }
 
+    [UnitTest]
+    public void CompareStoredKeysWithBoxedUntypedAndOutOfRangeUlongs()
+    {
+        SQLiteDatabase db = SetupDb();
+
+        After.Setup(reg =>
+        {
+            reg.Set<IDatabase>(db);
+        })
+        .When<IDatabase>("saves three items, then selects them by key with boxed ulongs, an untyped filter and values above long.MaxValue (bam.data#93)", (database) =>
+        {
+            ulong[] ids = Enumerable.Range(1, 3).Select(number =>
+            {
+                TestItem item = new TestItem(database) { Name = "Boxed " + number, Quantity = number, IsActive = true, Created = DateTime.UtcNow };
+                item.Save(database);
+                return item.Id!.Value;
+            }).ToArray();
+            ulong first = ids[0];
+            ulong middle = ids[1];
+            return new OutOfRangeKeyOutcome(
+                ids,
+                Keys(TestItem.Where(c => c.Id > (object)ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id < (object)ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id >= (object)middle, database: database)),
+                Keys(TestItem.Where(c => c.Id == ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id != ulong.MaxValue, database: database)),
+                Keys(TestItem.Where(c => c.Id.In(new[] { first, ulong.MaxValue }), database: database)),
+                Keys(TestItem.Where(c => c.Id.In(new[] { ulong.MaxValue }), database: database)),
+                Keys(TestItem.Where((WhereDelegate<TestItemColumns>)(c => new QueryFilter("Id") == first), database)),
+                Keys(TestItem.Where((WhereDelegate<TestItemColumns>)(c => new QueryFilter("Id") > ulong.MaxValue), database)),
+                Keys(TestItem.Where((WhereDelegate<TestItemColumns>)(c => Held(c.Id) > ulong.MaxValue), database)));
+        })
+        .TheTest
+        .ShouldPass<OutOfRangeKeyOutcome>((because, _, outcome) =>
+        {
+            ulong[] ids = outcome.Ids;
+            because.ItsTrue($"> a boxed ulong.MaxValue matches nothing, where it matched every row ({outcome.BoxedAboveMax.Length})", outcome.BoxedAboveMax.Length == 0);
+            because.ItsTrue($"< a boxed ulong.MaxValue matches every row ({string.Join(",", outcome.BoxedBelowMax)})", outcome.BoxedBelowMax.SequenceEqual(ids));
+            because.ItsTrue($">= a boxed key keeps its bound ({string.Join(",", outcome.BoxedFromMiddle)})", outcome.BoxedFromMiddle.SequenceEqual(new[] { ids[1], ids[2] }));
+            because.ItsTrue($"== ulong.MaxValue matches nothing ({outcome.EqualsMax.Length})", outcome.EqualsMax.Length == 0);
+            because.ItsTrue($"!= ulong.MaxValue matches every row ({string.Join(",", outcome.NotEqualsMax)})", outcome.NotEqualsMax.SequenceEqual(ids));
+            because.ItsTrue($"In with ulong.MaxValue keeps the key in range ({string.Join(",", outcome.InWithMax)})", outcome.InWithMax.SequenceEqual(new[] { ids[0] }));
+            because.ItsTrue($"In with only ulong.MaxValue matches nothing ({outcome.InOnlyMax.Length})", outcome.InOnlyMax.Length == 0);
+            because.ItsTrue($"an untyped key filter's == finds the row ({string.Join(",", outcome.UntypedEquals)})", outcome.UntypedEquals.SequenceEqual(new[] { ids[0] }));
+            because.ItsTrue($"an untyped key filter's > ulong.MaxValue matches nothing ({outcome.UntypedAboveMax.Length})", outcome.UntypedAboveMax.Length == 0);
+            because.ItsTrue($"so does a typed one held as a QueryFilter ({outcome.HeldAboveMax.Length})", outcome.HeldAboveMax.Length == 0);
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    private static QueryFilter Held(QueryFilter filter) => filter;
+
     private static ulong[] Keys(TestItemCollection items) => items.Select(item => item.Id!.Value).OrderBy(id => id).ToArray();
 
     private sealed record KeyComparisonOutcome(ulong[] Ids, ulong[] After, ulong[] Before, ulong[] FromMiddle, ulong[] UpToFirst, ulong[] AfterLast, ulong[] Between,
         ulong[] AboveMax, ulong[] AtOrAboveMax, ulong[] BelowMax, ulong[] AtOrBelowPastMax);
+
+    private sealed record OutOfRangeKeyOutcome(ulong[] Ids, ulong[] BoxedAboveMax, ulong[] BoxedBelowMax, ulong[] BoxedFromMiddle, ulong[] EqualsMax, ulong[] NotEqualsMax,
+        ulong[] InWithMax, ulong[] InOnlyMax, ulong[] UntypedEquals, ulong[] UntypedAboveMax, ulong[] HeldAboveMax);
 }
