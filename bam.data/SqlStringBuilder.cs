@@ -559,7 +559,16 @@ namespace Bam.Data
 
         public ISqlStringBuilder OrderBy<C>(IOrderBy<C> orderBy) where C : IQueryFilter, IFilterToken, new()
         {
-            return OrderBy(orderBy.Column.ToString()!, orderBy.SortOrder);
+            ISqlStringBuilder ordered = OrderBy(orderBy.Column.ToString()!, orderBy.SortOrder);
+            if (orderBy is OrderBy<C> list)
+            {
+                // The first column renders exactly as a single-column order always has; ties go to the rest (bam.data#101).
+                foreach (OrderByColumn<C> then in list.Columns.Skip(1))
+                {
+                    _stringBuilder.AppendFormat(", {0} {1}", ColumnNameFormatter(then.Column.ToString()!), GetSortOrder(then.SortOrder));
+                }
+            }
+            return ordered;
         }
 
         public virtual ISqlStringBuilder Where(IQueryFilter filter)
