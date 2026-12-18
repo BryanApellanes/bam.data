@@ -31,6 +31,25 @@ namespace Bam.Data
             string tableName = Dao.TableName(daoType);
             string columnDefinitions = GetColumnDefinitions(columns);
             WriteCreateTable(tableName, columnDefinitions, GetForeignKeys(daoType));
+            foreach (VectorColumnAttribute vectorColumn in columns.OfType<VectorColumnAttribute>())
+            {
+                WriteVectorWidths(tableName, vectorColumn);
+            }
+        }
+
+        /// <summary>
+        /// Writes the statements that record a vector column's width and, for an open width, enforce it
+        /// (<see cref="SQLiteVectorWidths"/>, bam.data#6).
+        /// </summary>
+        /// <param name="tableName">The table holding the vector column.</param>
+        /// <param name="column">The vector column.</param>
+        protected virtual void WriteVectorWidths(string tableName, VectorColumnAttribute column)
+        {
+            foreach (string statement in SQLiteVectorWidths.GetStatements(tableName, column))
+            {
+                Builder.Append(statement);
+                Go();
+            }
         }
 
         public override void WriteCreateTable(string tableName, string columnDefinitions, dynamic[] fks)
@@ -65,6 +84,11 @@ namespace Bam.Data
                 definition = string.Format("{0} REFERENCES [{1}]({2})", definition, foreignKey.ReferencedTable, foreignKey.ReferencedKey);
             }
             Builder.AppendFormat(AddColumnFormat, TableNameFormatter(tableName), definition);
+            if (column is VectorColumnAttribute vectorColumn)
+            {
+                Go();
+                WriteVectorWidths(tableName, vectorColumn);
+            }
         }
 
         protected override void WriteForeignKeys(Type daoType)

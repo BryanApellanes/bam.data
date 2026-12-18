@@ -161,7 +161,7 @@ public class SqliteVectorShould : UnitTestMenuContainer
                     Insert(database, 4, "none", null);
                     Insert(database, 5, "north-east", new Vector(new float[] { 1f, 1f, 0f }));
                     Insert(database, 7, "zero", new Vector(new float[] { 0f, 0f, 0f }));
-                    Insert(database, 8, "nan", new Vector(new float[] { float.NaN, 1f, 0f }));
+                    InsertBlob(database, 8, "nan", VectorBlobEncoding.ToBlob(new Vector(new float[] { float.NaN, 1f, 0f }))); // written past the parameter builder, which refuses NaN
                     string? wrongWidth = Error(() => Insert(database, 6, "wide", new Vector(new float[] { 1f, 2f, 3f, 4f })));
 
                     SQLiteSqlStringBuilder query = new SQLiteSqlStringBuilder();
@@ -209,6 +209,17 @@ public class SqliteVectorShould : UnitTestMenuContainer
         command.Parameters.Add(parameters.BuildParameter("Id", id));
         command.Parameters.Add(parameters.BuildParameter("Label", label));
         command.Parameters.Add(embedding == null ? new SQLiteParameter("@Embedding", DBNull.Value) : parameters.BuildParameter("Embedding", embedding));
+        command.ExecuteNonQuery();
+    }
+
+    private static void InsertBlob(SQLiteDatabase database, int id, string label, byte[] blob)
+    {
+        using SQLiteConnection connection = new SQLiteConnection(database.ConnectionString);
+        connection.Open();
+        using SQLiteCommand command = new SQLiteCommand("INSERT INTO VectorTestTable (Id, Label, Embedding) VALUES (@Id, @Label, @Embedding)", connection);
+        command.Parameters.Add(new SQLiteParameter("@Id", id));
+        command.Parameters.Add(new SQLiteParameter("@Label", label));
+        command.Parameters.Add(new SQLiteParameter("@Embedding", DbType.Binary) { Value = blob });
         command.ExecuteNonQuery();
     }
 
