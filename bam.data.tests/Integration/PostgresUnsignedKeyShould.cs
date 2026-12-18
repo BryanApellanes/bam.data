@@ -55,6 +55,9 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
                     TestItem.Where(c => c.Id == second, null, database).Select(item => item.Name).SingleOrDefault(),
                     TestItem.GetById(second, database)?.Name,
                     TestItem.Where(c => c.Id == AboveLong, null, database).Count,
+                    TestItem.Where(c => c.Id > (object)AboveLong, null, database).Count,
+                    TestItem.Where(c => c.Id != AboveLong, null, database).Count,
+                    TestItem.Where(c => c.Id.In(new[] { first, AboveLong }), null, database).Select(item => item.Name).ToArray(),
                     Plan(database, new NpgsqlParameterBuilder().BuildParameter(new ParameterInfo { ColumnName = "Id", Number = 1, Value = first })),
                     Plan(database, new NpgsqlParameter(":Id1", Convert.ToDecimal(first))));
             })
@@ -66,7 +69,10 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
             because.ItsTrue($"and Id > it finds none ({outcome.AboveAboveLong})", outcome.AboveAboveLong == 0);
             because.ItsTrue($"Id == each key finds its row ({outcome.EqualFirst}, {outcome.EqualSecond})", outcome.EqualFirst == "first" && outcome.EqualSecond == "second");
             because.ItsTrue($"and so does GetById ({outcome.ById})", outcome.ById == "second");
-            because.ItsTrue($"a key above long.MaxValue, bound as numeric, matches nothing and doesn't throw ({outcome.EqualAboveLong})", outcome.EqualAboveLong == 0);
+            because.ItsTrue($"a key above long.MaxValue, saturated to > long.MaxValue as a bigint, matches nothing and doesn't throw ({outcome.EqualAboveLong}) (bam.data#93)", outcome.EqualAboveLong == 0);
+            because.ItsTrue($"Id > a boxed bound above long.MaxValue finds none ({outcome.BoxedAboveLong})", outcome.BoxedAboveLong == 0);
+            because.ItsTrue($"Id != a key above long.MaxValue finds every row ({outcome.NotEqualAboveLong})", outcome.NotEqualAboveLong == 3);
+            because.ItsTrue($"In with a key above long.MaxValue finds the key in range ({string.Join(",", outcome.InWithAboveLong)})", outcome.InWithAboveLong.SequenceEqual(new[] { "first" }));
             because.ItsTrue($"the builder's binding lets Id > :p use the primary-key index ({outcome.BuilderPlan})", outcome.BuilderPlan.Contains("Index") && !outcome.BuilderPlan.Contains("Seq Scan"));
             because.ItsTrue($"a numeric binding, as before, can't ({outcome.NumericPlan})", outcome.NumericPlan.Contains("Seq Scan"));
         })
@@ -99,5 +105,5 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
         return string.Join(" | ", lines);
     }
 
-    private sealed record KeyOutcome(int AboveFirst, int BelowAboveLong, int AboveAboveLong, string? EqualFirst, string? EqualSecond, string? ById, int EqualAboveLong, string BuilderPlan, string NumericPlan);
+    private sealed record KeyOutcome(int AboveFirst, int BelowAboveLong, int AboveAboveLong, string? EqualFirst, string? EqualSecond, string? ById, int EqualAboveLong, int BoxedAboveLong, int NotEqualAboveLong, string[] InWithAboveLong, string BuilderPlan, string NumericPlan);
 }
