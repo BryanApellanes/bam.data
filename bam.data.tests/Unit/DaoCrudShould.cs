@@ -258,6 +258,50 @@ public class DaoCrudShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void OrderTiesByFurtherColumnsEachWithItsOwnDirection()
+    {
+        SQLiteDatabase db = SetupDb();
+
+        After.Setup(reg => reg.Set<IDatabase>(db))
+        .When<IDatabase>("stores rows whose stored order differs from every expected order, then sorts and pages them by several columns", (database) =>
+        {
+            Dictionary<string, ulong> ids = new Dictionary<string, ulong>(StringComparer.Ordinal);
+            foreach ((string name, int quantity, decimal price) in new[] { ("a", 5, 1.0m), ("b", 9, 2.0m), ("c", 5, 3.0m), ("d", 9, 2.0m), ("e", 5, 1.0m) })
+            {
+                TestItem item = new TestItem(database) { Name = name, Description = "tie", Quantity = quantity, Price = price };
+                item.Save(database);
+                ids[name] = item.Id ?? 0;
+            }
+            OrderBy<TestItemColumns> byCountThenPriceThenId = Order.By<TestItemColumns>(c => c.Quantity, SortOrder.Descending)
+                .ThenBy(c => c.Price, SortOrder.Descending)
+                .ThenBy(c => c.Id, SortOrder.Ascending);
+            OrderBy<TestItemColumns> reversed = Order.By<TestItemColumns>(c => c.Quantity, SortOrder.Ascending)
+                .ThenBy(c => c.Price, SortOrder.Ascending)
+                .ThenBy(c => c.Id, SortOrder.Descending);
+            List<List<string>> pages = Enumerable.Range(0, 5)
+                .Select(_ => Ordered(TestItem.Top(3, c => c.Description == "tie", byCountThenPriceThenId, database)))
+                .ToList();
+            return new TieOutcome(
+                ids["a"] < ids["e"] && ids["b"] < ids["d"],
+                Ordered(TestItem.Where(c => c.Description == "tie", byCountThenPriceThenId, database)),
+                Ordered(TestItem.Where(c => c.Description == "tie", reversed, database)),
+                pages,
+                Ordered(TestItem.Where(c => c.Description == "tie", Order.By<TestItemColumns>(c => c.Quantity, SortOrder.Descending), database)));
+        })
+        .TheTest
+        .ShouldPass<TieOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("ids follow stored order", outcome.IdsFollowStoredOrder);
+            because.ItsTrue("count desc, price desc, id asc: " + string.Join(",", outcome.Descending), outcome.Descending.SequenceEqual(new[] { "b", "d", "c", "a", "e" }));
+            because.ItsTrue("count asc, price asc, id desc: " + string.Join(",", outcome.Ascending), outcome.Ascending.SequenceEqual(new[] { "e", "a", "c", "d", "b" }));
+            because.ItsTrue("a three-row page is the same every time: " + string.Join(" | ", outcome.Pages.Select(page => string.Join(",", page))), outcome.Pages.All(page => page.SequenceEqual(new[] { "b", "d", "c" })));
+            because.ItsTrue("a single-column order still sorts by that column: " + string.Join(",", outcome.SingleColumn), outcome.SingleColumn.Take(2).OrderBy(n => n, StringComparer.Ordinal).SequenceEqual(new[] { "b", "d" }));
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void SearchContains()
     {
         SQLiteDatabase db = SetupDb();
@@ -553,4 +597,11 @@ public class DaoCrudShould : UnitTestMenuContainer
     }
 
     private sealed record IgnoringCaseOutcome(List<string> Disk, List<string> PlainDisk, List<string> Percent, List<string> Underscore, List<string> Bang);
+
+    private static List<string> Ordered(TestItemCollection items)
+    {
+        return items.Select(item => item.Name ?? string.Empty).ToList();
+    }
+
+    private sealed record TieOutcome(bool IdsFollowStoredOrder, List<string> Descending, List<string> Ascending, List<List<string>> Pages, List<string> SingleColumn);
 }
