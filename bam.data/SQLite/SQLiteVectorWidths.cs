@@ -17,7 +17,8 @@ namespace Bam.Data
     /// </list>
     /// <para>
     /// <b>Resetting an open width:</b> delete the column's row (or set its <c>Dimensions</c> to NULL) once the
-    /// column's values are cleared. The next write restores the row and records its own width. Dropping the table
+    /// column's values are cleared. The next write restores the row and records its own width. A row deleted while
+    /// values remain comes back with their width. Dropping the table
     /// through <see cref="GetDropStatements"/> clears its rows.
     /// </para>
     /// The table is also how reverse extraction recognizes a BLOB as a vector column and recovers its width;
@@ -56,12 +57,13 @@ namespace Bam.Data
             bool openWidth = dimensions <= 0;
             // an open column created before this table existed (bam.data#110) takes the width its rows already hold
             string recorded = openWidth
-                ? $"(SELECT length({Identifier(columnName)}) / {VectorBlobEncoding.BytesPerComponent} FROM {Identifier(tableName)} WHERE {Identifier(columnName)} IS NOT NULL LIMIT 1), 1"
+                ? $"{StoredWidth(tableName, columnName)}, 1"
                 : dimensions.ToString(CultureInfo.InvariantCulture) + ", 0";
+            // NOT EXISTS rather than OR IGNORE: the values (and the seed's scan) aren't evaluated once the row exists
             List<string> statements = new List<string>
             {
                 CreateTableStatement,
-                $"INSERT OR IGNORE INTO {TableName} (TableName, ColumnName, Dimensions, IsOpenWidth) VALUES ({Literal(tableName)}, {Literal(columnName)}, {recorded})"
+                $"INSERT INTO {TableName} (TableName, ColumnName, Dimensions, IsOpenWidth) SELECT {Literal(tableName)}, {Literal(columnName)}, {recorded} WHERE NOT EXISTS (SELECT 1 FROM {TableName} WHERE {Row(tableName, columnName)})"
             };
             if (openWidth)
             {
@@ -105,7 +107,9 @@ namespace Bam.Data
             string message = Literal($"{WidthMismatchMessage}: {tableName}.{columnName} holds one width per database (see {TableName})");
             string malformed = Literal($"vector values must be non-empty BLOBs whose length is a multiple of {VectorBlobEncoding.BytesPerComponent}: {tableName}.{columnName}");
             return $"CREATE TRIGGER IF NOT EXISTS {Identifier(TriggerName(tableName, columnName, suffix))} BEFORE {triggerEvent} ON {Identifier(tableName)} WHEN {value} IS NOT NULL BEGIN "
-                + $"INSERT OR IGNORE INTO {TableName} (TableName, ColumnName, Dimensions, IsOpenWidth) VALUES ({Literal(tableName)}, {Literal(columnName)}, NULL, 1); "
+                // restore a deleted row without a conflict: the writer's own conflict clause (OR REPLACE, OR ABORT)
+                // would otherwise apply to this insert, replacing the recorded width or refusing a correct write
+                + $"INSERT INTO {TableName} (TableName, ColumnName, Dimensions, IsOpenWidth) SELECT {Literal(tableName)}, {Literal(columnName)}, {StoredWidth(tableName, columnName)}, 1 WHERE NOT EXISTS (SELECT 1 FROM {TableName} WHERE {Row(tableName, columnName)}); "
                 + $"SELECT RAISE(ABORT, {malformed}) WHERE typeof({value}) <> 'blob' OR length({value}) = 0 OR length({value}) % {VectorBlobEncoding.BytesPerComponent} <> 0; "
                 + $"SELECT RAISE(ABORT, {message}) WHERE length({value}) <> {VectorBlobEncoding.BytesPerComponent} * (SELECT Dimensions FROM {TableName} WHERE {Row(tableName, columnName)}); "
                 + "END";
@@ -117,6 +121,17 @@ namespace Bam.Data
             return $"CREATE TRIGGER IF NOT EXISTS {Identifier(TriggerName(tableName, columnName, suffix))} AFTER {triggerEvent} ON {Identifier(tableName)} WHEN {value} IS NOT NULL BEGIN "
                 + $"UPDATE {TableName} SET Dimensions = length({value}) / {VectorBlobEncoding.BytesPerComponent} WHERE {Row(tableName, columnName)} AND Dimensions IS NULL; "
                 + "END";
+        }
+
+        /// <summary>
+        /// A subquery for the width of the column's first stored vector, or NULL when it holds none. The column is
+        /// qualified by its table, so a column that doesn't exist yet is an error rather than SQLite's fallback of reading
+        /// a double-quoted name as a string. Only values the triggers would accept count.
+        /// </summary>
+        private static string StoredWidth(string tableName, string columnName)
+        {
+            string column = $"{Identifier(tableName)}.{Identifier(columnName)}";
+            return $"(SELECT length({column}) / {VectorBlobEncoding.BytesPerComponent} FROM {Identifier(tableName)} WHERE typeof({column}) = 'blob' AND length({column}) > 0 AND length({column}) % {VectorBlobEncoding.BytesPerComponent} = 0 LIMIT 1)";
         }
 
         private static string Row(string tableName, string columnName) => $"TableName = {Literal(tableName)} AND ColumnName = {Literal(columnName)}";

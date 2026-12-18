@@ -143,7 +143,12 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
                     string? fiveAfterDelete = Error(() => Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (3, @v)", Vector(1f, 2f, 3f, 4f, 5f)));
                     string afterDelete = Width(database, "Open");
                     string? threeAfterDelete = Error(() => Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (4, @v)", Vector(1f, 2f, 3f)));
-                    return new ResetOutcome(afterDrop, fourAfterDrop, afterReinsert, fiveAfterDelete, afterDelete, threeAfterDelete ?? string.Empty);
+
+                    // the row is deleted again while 5-wide values remain: the next write restores it at 5
+                    Execute(database, $"DELETE FROM {SQLiteVectorWidths.TableName} WHERE ColumnName = 'Open'");
+                    string? keptFour = Error(() => Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (5, @v)", Vector(1f, 2f, 3f, 4f)));
+                    string? keptFive = Error(() => Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (6, @v)", Vector(1f, 2f, 3f, 4f, 5f)));
+                    return new ResetOutcome(afterDrop, fourAfterDrop, afterReinsert, fiveAfterDelete, afterDelete, threeAfterDelete ?? string.Empty, keptFour ?? string.Empty, keptFive);
                 }
                 finally
                 {
@@ -158,6 +163,8 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
             because.ItsTrue($"the re-created table takes a new width ({outcome.FourAfterDrop ?? "ok"}, {outcome.AfterReinsert})", outcome.FourAfterDrop == null && outcome.AfterReinsert == "4/open");
             because.ItsTrue($"a deleted row comes back with the next write's width ({outcome.FiveAfterDelete ?? "ok"}, {outcome.AfterDelete})", outcome.FiveAfterDelete == null && outcome.AfterDelete == "5/open");
             because.ItsTrue($"and is enforced again ({outcome.ThreeAfterDelete})", outcome.ThreeAfterDelete.Contains("vector width mismatch"));
+            because.ItsTrue($"a row deleted while values remain comes back with their width: 4 refused ({outcome.KeptFour})", outcome.KeptFour.Contains("vector width mismatch"));
+            because.ItsTrue($"and 5 accepted ({outcome.KeptFive ?? "ok"})", outcome.KeptFive == null);
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -284,6 +291,109 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
         .UnlessItFailed();
     }
 
+    [UnitTest]
+    public void HoldTheWidthUnderEveryConflictClause()
+    {
+        When.A<string>("records 3, then writes 4-wide and 3-wide vectors with REPLACE, OR ABORT/FAIL/ROLLBACK and upserts",
+            () => TempDirectory(),
+            directory =>
+            {
+                SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "conflict.db")));
+                try
+                {
+                    CreateTable(database);
+                    Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (1, @v)", Vector(1f, 0f, 0f));
+                    string[] fourWide = new[]
+                    {
+                        "INSERT OR REPLACE INTO WidthTestTable (Id, Open) VALUES (2, @v)",
+                        "REPLACE INTO WidthTestTable (Id, Open) VALUES (1, @v)",
+                        "UPDATE OR REPLACE WidthTestTable SET Open = @v WHERE Id = 1",
+                        "INSERT INTO WidthTestTable (Id, Open) VALUES (1, @v) ON CONFLICT(Id) DO UPDATE SET Open = excluded.Open"
+                    };
+                    string[] refused = fourWide.Select(sql => $"{sql.Split(' ')[0]} {sql.Split(' ')[1]}: {Error(() => Execute(database, sql, Vector(1f, 2f, 3f, 4f))) ?? "accepted"}").ToArray();
+                    string[] threeWide = new[]
+                    {
+                        "INSERT OR ABORT INTO WidthTestTable (Id, Open) VALUES (3, @v)",
+                        "INSERT OR FAIL INTO WidthTestTable (Id, Open) VALUES (4, @v)",
+                        "INSERT OR ROLLBACK INTO WidthTestTable (Id, Open) VALUES (5, @v)",
+                        "INSERT OR REPLACE INTO WidthTestTable (Id, Open) VALUES (6, @v)",
+                        "UPDATE OR ABORT WidthTestTable SET Open = @v WHERE Id = 1",
+                        "INSERT INTO WidthTestTable (Id, Open) VALUES (1, @v) ON CONFLICT(Id) DO UPDATE SET Open = excluded.Open"
+                    };
+                    string[] accepted = threeWide.Select(sql => $"{sql.Split(' ')[0]} {sql.Split(' ')[1]}: {Error(() => Execute(database, sql, Vector(0f, 1f, 0f))) ?? "accepted"}").ToArray();
+                    return new ConflictOutcome(refused, accepted, Width(database, "Open"));
+                }
+                finally
+                {
+                    SQLiteConnection.ClearAllPools();
+                    TryDelete(directory);
+                }
+            })
+        .TheTest
+        .ShouldPass<ConflictOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"every 4-wide form is refused ({string.Join(" | ", outcome.RefusedFour)})", outcome.RefusedFour.All(r => r.Contains("vector width mismatch")));
+            because.ItsTrue($"every 3-wide form is accepted ({string.Join(" | ", outcome.AcceptedThree)})", outcome.AcceptedThree.All(r => r.EndsWith(": accepted")));
+            because.ItsTrue($"and the width is still 3 ({outcome.Width})", outcome.Width == "3/open");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void RecordVectorColumnsAddedToAPopulatedTable()
+    {
+        When.A<string>("ensures the schema over a populated table that lacks its vector columns, as TryEnsureSchema does",
+            () => TempDirectory(),
+            directory =>
+            {
+                SQLiteDatabase database = SQLiteDatabase.FromFile(new FileInfo(Path.Combine(directory, "populated.db")));
+                try
+                {
+                    database.ExecuteSql("CREATE TABLE WidthTestTable (Id INTEGER PRIMARY KEY)");
+                    database.ExecuteSql("INSERT INTO WidthTestTable (Id) VALUES (1)");
+                    SQLiteSqlStringBuilder schema = new SQLiteSqlStringBuilder();
+                    schema.ExistingColumns = table => database.GetTableColumnNames(schema.TableNameFormatter(table));
+                    schema.WriteSchemaScript(typeof(WidthTestTableDao));
+                    database.ExecuteSchemaScript(schema, new SQLiteParameterBuilder());
+                    string[] widths = Widths(database);
+                    string? three = Error(() => Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (2, @v)", Vector(1f, 0f, 0f)));
+                    return new PopulatedOutcome(widths, three, Width(database, "Open"));
+                }
+                finally
+                {
+                    SQLiteConnection.ClearAllPools();
+                    TryDelete(directory);
+                }
+            })
+        .TheTest
+        .ShouldPass<PopulatedOutcome>((because, _, outcome) =>
+        {
+            because.ItsTrue($"each added column is recorded from its declaration, not its name ({string.Join(";", outcome.Widths)})",
+                outcome.Widths.SequenceEqual(new[] { "WidthTestTable.Fixed=3", "WidthTestTable.GenFixed=3", "WidthTestTable.GenOpen=null/open", "WidthTestTable.Open=null/open" }));
+            because.ItsTrue($"so a 3-wide write is accepted ({outcome.Three ?? "ok"}) and sets the width ({outcome.Width})", outcome.Three == null && outcome.Width == "3/open");
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
+    public void RefuseAnUnreadableGeneratedWidth()
+    {
+        When.A<string>("renders generated vector columns with MaxLength \"abc\", \" 3\" and \"0\"",
+            "unreadable",
+            _ => new[] { "abc", " 3", "0" }
+                .Select(maxLength => Error(() => new SQLiteSqlStringBuilder().GetColumnDefinition(new ColumnAttribute { Name = "E", DbDataType = "vector", MaxLength = maxLength })) ?? "rendered")
+                .ToArray())
+        .TheTest
+        .ShouldPass<string[]>((because, _, errors) =>
+        {
+            because.ItsTrue($"each is refused, naming the column ({string.Join(" | ", errors)})", errors.All(e => e.Contains("Vector column E has MaxLength")));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
     private static void Run(SQLiteDatabase database, string[] statements)
     {
         foreach (string statement in statements)
@@ -405,7 +515,9 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
 
     private sealed record RecordOutcome(string Ddl, string[] Widths, string[] Triggers);
     private sealed record OpenOutcome(string MalformedFirst, string WidthAfterMalformed, string Width, string WideInsert, string WideUpdate, string? SameWidthUpdate, string[] Order);
-    private sealed record ResetOutcome(string AfterDrop, string? FourAfterDrop, string AfterReinsert, string? FiveAfterDelete, string AfterDelete, string ThreeAfterDelete);
+    private sealed record ResetOutcome(string AfterDrop, string? FourAfterDrop, string AfterReinsert, string? FiveAfterDelete, string AfterDelete, string ThreeAfterDelete, string KeptFour, string? KeptFive);
+    private sealed record ConflictOutcome(string[] RefusedFour, string[] AcceptedThree, string Width);
+    private sealed record PopulatedOutcome(string[] Widths, string? Three, string Width);
     private sealed record AddOutcome(string[] Widths, string[] Triggers, string SecondWidth, string WrongFixed);
     private sealed record TypeOutcome(string OpenText, string FixedInteger, string FixedText, string AfterSkipped, string? Three, string Width);
     private sealed record SeedOutcome(string LegacyWidth, string LegacyFour, int TriggerCount, string CollidingFour);

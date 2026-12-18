@@ -31,9 +31,15 @@ namespace Bam.Data
             string tableName = Dao.TableName(daoType);
             string columnDefinitions = GetColumnDefinitions(columns);
             WriteCreateTable(tableName, columnDefinitions, GetForeignKeys(daoType));
+            // an existing table's missing vector columns are recorded when WriteAddMissingColumns adds them
+            IReadOnlyCollection<string>? existing = ExistingColumns?.Invoke(tableName);
+            HashSet<string>? existingNames = existing == null ? null : new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
             foreach (ColumnAttribute vectorColumn in columns.Where(IsVectorColumn))
             {
-                WriteVectorWidths(tableName, vectorColumn);
+                if (existingNames == null || existingNames.Contains(vectorColumn.Name))
+                {
+                    WriteVectorWidths(tableName, vectorColumn);
+                }
             }
         }
 
@@ -191,15 +197,25 @@ namespace Bam.Data
         }
 
         /// <summary>
-        /// A vector column's declared width, or 0 for an open width.
+        /// A vector column's declared width, or 0 for an open width (a generated column with no <c>MaxLength</c>).
         /// </summary>
+        /// <exception cref="ArgumentException">Thrown when a generated column's <c>MaxLength</c> is set but isn't a
+        /// positive whole number, rather than reading it as an open width.</exception>
         private static int GetVectorDimensions(ColumnAttribute column)
         {
             if (column is VectorColumnAttribute vectorColumn)
             {
                 return vectorColumn.Dimensions;
             }
-            return int.TryParse(column.MaxLength, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int dimensions) ? dimensions : 0;
+            if (string.IsNullOrEmpty(column.MaxLength))
+            {
+                return 0;
+            }
+            if (int.TryParse(column.MaxLength, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int dimensions) && dimensions > 0)
+            {
+                return dimensions;
+            }
+            throw new ArgumentException($"Vector column {column.Name} has MaxLength \"{column.MaxLength}\"; a vector width is a positive whole number, or empty for an open width.", nameof(column));
         }
 
         /// <summary>
