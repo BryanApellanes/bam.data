@@ -31,7 +31,7 @@ namespace Bam.Data
             string tableName = Dao.TableName(daoType);
             string columnDefinitions = GetColumnDefinitions(columns);
             WriteCreateTable(tableName, columnDefinitions, GetForeignKeys(daoType));
-            foreach (VectorColumnAttribute vectorColumn in columns.OfType<VectorColumnAttribute>())
+            foreach (ColumnAttribute vectorColumn in columns.Where(IsVectorColumn))
             {
                 WriteVectorWidths(tableName, vectorColumn);
             }
@@ -42,10 +42,11 @@ namespace Bam.Data
         /// (<see cref="SQLiteVectorWidths"/>, bam.data#6).
         /// </summary>
         /// <param name="tableName">The table holding the vector column.</param>
-        /// <param name="column">The vector column.</param>
-        protected virtual void WriteVectorWidths(string tableName, VectorColumnAttribute column)
+        /// <param name="column">The vector column: a <see cref="VectorColumnAttribute"/>, or a generated
+        /// <c>[Column(DbDataType="vector", MaxLength="n")]</c>, whose empty MaxLength is an open width.</param>
+        protected virtual void WriteVectorWidths(string tableName, ColumnAttribute column)
         {
-            foreach (string statement in SQLiteVectorWidths.GetStatements(tableName, column))
+            foreach (string statement in SQLiteVectorWidths.GetStatements(tableName, column.Name, GetVectorDimensions(column)))
             {
                 Builder.Append(statement);
                 Go();
@@ -84,10 +85,10 @@ namespace Bam.Data
                 definition = string.Format("{0} REFERENCES [{1}]({2})", definition, foreignKey.ReferencedTable, foreignKey.ReferencedKey);
             }
             Builder.AppendFormat(AddColumnFormat, TableNameFormatter(tableName), definition);
-            if (column is VectorColumnAttribute vectorColumn)
+            if (IsVectorColumn(column))
             {
                 Go();
-                WriteVectorWidths(tableName, vectorColumn);
+                WriteVectorWidths(tableName, column);
             }
         }
 
@@ -167,16 +168,32 @@ namespace Bam.Data
         /// <returns>The column definition.</returns>
         protected virtual string GetVectorColumnDefinition(ColumnAttribute column)
         {
-            int dimensions = column is VectorColumnAttribute vectorColumn ? vectorColumn.Dimensions : ParseDimensions(column);
+            int dimensions = GetVectorDimensions(column);
             string check = dimensions > 0
                 ? string.Format(" CHECK (\"{0}\" IS NULL OR length(\"{0}\") = {1})", column.Name, dimensions * VectorBlobEncoding.BytesPerComponent)
                 : string.Empty;
             return string.Format("\"{0}\" BLOB{1}{2}", column.Name, column.AllowNull ? "" : " NOT NULL", check);
         }
 
-        private static int ParseDimensions(ColumnAttribute column)
+        /// <summary>
+        /// Whether <paramref name="column"/> is a vector column, declared either way: <see cref="VectorColumnAttribute"/>
+        /// or a generated <c>[Column(DbDataType="vector")]</c>.
+        /// </summary>
+        private static bool IsVectorColumn(ColumnAttribute column)
         {
-            return int.TryParse(column.MaxLength, out int dimensions) ? dimensions : 0;
+            return column is VectorColumnAttribute || "vector".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// A vector column's declared width, or 0 for an open width.
+        /// </summary>
+        private static int GetVectorDimensions(ColumnAttribute column)
+        {
+            if (column is VectorColumnAttribute vectorColumn)
+            {
+                return vectorColumn.Dimensions;
+            }
+            return int.TryParse(column.MaxLength, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int dimensions) ? dimensions : 0;
         }
 
         /// <summary>

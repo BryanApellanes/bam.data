@@ -36,9 +36,11 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
         {
             because.ItsTrue($"the fixed column records 3 ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.Fixed=3"));
             because.ItsTrue($"the open column records no width yet ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.Open=null"));
-            because.ItsTrue($"the open column has insert and update triggers ({string.Join(",", outcome.Triggers)})",
-                outcome.Triggers.SequenceEqual(new[] { "bam_vec_WidthTestTable_Open_ins", "bam_vec_WidthTestTable_Open_upd" }));
-            because.ItsTrue("the fixed column has no trigger, its CHECK enforces it", !outcome.Ddl.Contains("bam_vec_WidthTestTable_Fixed"));
+            because.ItsTrue($"a generated fixed column ([Column(DbDataType=\"vector\", MaxLength=\"3\")]) records 3 ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.GenFixed=3"));
+            because.ItsTrue($"a generated open column (no MaxLength) records no width yet ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.GenOpen=null"));
+            because.ItsTrue($"only the open columns have insert and update triggers ({string.Join(",", outcome.Triggers)})",
+                outcome.Triggers.SequenceEqual(new[] { "bam_vec_WidthTestTable_GenOpen_ins", "bam_vec_WidthTestTable_GenOpen_upd", "bam_vec_WidthTestTable_Open_ins", "bam_vec_WidthTestTable_Open_upd" }));
+            because.ItsTrue("the fixed columns have no trigger, their CHECK enforces them", !outcome.Ddl.Contains("bam_vec_WidthTestTable_Fixed") && !outcome.Ddl.Contains("bam_vec_WidthTestTable_GenFixed"));
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -226,7 +228,8 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
     private sealed record NonFiniteOutcome(bool NaNRefused, bool InfinityRefused, bool FiniteBinds);
 
     /// <summary>
-    /// A table with a fixed-width and an open-width vector column.
+    /// A table with a fixed-width and an open-width vector column declared each way: <see cref="VectorColumnAttribute"/>,
+    /// and the <c>[Column(DbDataType="vector")]</c> shape schema codegen emits.
     /// </summary>
     [Table("WidthTestTable", "VectorWidths")]
     private sealed class WidthTestTableDao : Bam.Data.Dao
@@ -250,6 +253,20 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
         {
             get => GetVectorValue("Open");
             set => SetValue("Open", value!);
+        }
+
+        [Column(Name = "GenFixed", DbDataType = "vector", MaxLength = "3", AllowNull = true)]
+        public Vector? GenFixed
+        {
+            get => GetVectorValue("GenFixed");
+            set => SetValue("GenFixed", value!);
+        }
+
+        [Column(Name = "GenOpen", DbDataType = "vector", AllowNull = true)]
+        public Vector? GenOpen
+        {
+            get => GetVectorValue("GenOpen");
+            set => SetValue("GenOpen", value!);
         }
 
         public override IQueryFilter GetUniqueFilter()

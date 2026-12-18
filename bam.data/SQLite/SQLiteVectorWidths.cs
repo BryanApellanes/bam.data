@@ -26,24 +26,27 @@ namespace Bam.Data
         public const string WidthMismatchMessage = "vector width mismatch";
 
         /// <summary>
-        /// The statements that record <paramref name="column"/> of <paramref name="tableName"/> and, for an open width,
-        /// enforce one width per database. Each statement is complete; join them with the writer's statement separator.
+        /// The statements that record a vector column of <paramref name="tableName"/> and, for an open width, enforce
+        /// one width per database. Each statement is complete; join them with the writer's statement separator.
         /// </summary>
         /// <param name="tableName">The table holding the vector column.</param>
-        /// <param name="column">The vector column.</param>
+        /// <param name="columnName">The vector column's name.</param>
+        /// <param name="dimensions">The declared width, or 0 or less for an open width.</param>
         /// <returns>The statements, in order.</returns>
-        public static string[] GetStatements(string tableName, VectorColumnAttribute column)
+        public static string[] GetStatements(string tableName, string columnName, int dimensions)
         {
-            ArgumentNullException.ThrowIfNull(column);
+            ArgumentException.ThrowIfNullOrEmpty(tableName);
+            ArgumentException.ThrowIfNullOrEmpty(columnName);
+            bool openWidth = dimensions <= 0;
             List<string> statements = new List<string>
             {
                 $"CREATE TABLE IF NOT EXISTS {TableName} (TableName TEXT NOT NULL, ColumnName TEXT NOT NULL, Dimensions INTEGER NULL, PRIMARY KEY (TableName, ColumnName))",
-                $"INSERT OR IGNORE INTO {TableName} (TableName, ColumnName, Dimensions) VALUES ({Literal(tableName)}, {Literal(column.Name)}, {(column.IsOpenWidth ? "NULL" : column.Dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture))})"
+                $"INSERT OR IGNORE INTO {TableName} (TableName, ColumnName, Dimensions) VALUES ({Literal(tableName)}, {Literal(columnName)}, {(openWidth ? "NULL" : dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture))})"
             };
-            if (column.IsOpenWidth)
+            if (openWidth)
             {
-                statements.Add(Trigger(tableName, column.Name, "ins", "INSERT"));
-                statements.Add(Trigger(tableName, column.Name, "upd", $"UPDATE OF {Identifier(column.Name)}"));
+                statements.Add(Trigger(tableName, columnName, "ins", "INSERT"));
+                statements.Add(Trigger(tableName, columnName, "upd", $"UPDATE OF {Identifier(columnName)}"));
             }
             return statements.ToArray();
         }
