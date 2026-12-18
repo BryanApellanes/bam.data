@@ -35,9 +35,9 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
         .ShouldPass<RecordOutcome>((because, _, outcome) =>
         {
             because.ItsTrue($"the fixed column records 3 ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.Fixed=3"));
-            because.ItsTrue($"the open column records no width yet ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.Open=null"));
+            because.ItsTrue($"the open column records no width yet ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.Open=null/open"));
             because.ItsTrue($"a generated fixed column ([Column(DbDataType=\"vector\", MaxLength=\"3\")]) records 3 ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.GenFixed=3"));
-            because.ItsTrue($"a generated open column (no MaxLength) records no width yet ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.GenOpen=null"));
+            because.ItsTrue($"a generated open column (no MaxLength) records no width yet ({string.Join(";", outcome.Widths)})", outcome.Widths.Contains("WidthTestTable.GenOpen=null/open"));
             because.ItsTrue($"only the open columns have insert and update triggers ({string.Join(",", outcome.Triggers)})",
                 outcome.Triggers.SequenceEqual(new[] { "bam_vec_WidthTestTable_GenOpen_ins", "bam_vec_WidthTestTable_GenOpen_upd", "bam_vec_WidthTestTable_Open_ins", "bam_vec_WidthTestTable_Open_upd" }));
             because.ItsTrue("the fixed columns have no trigger, their CHECK enforces them", !outcome.Ddl.Contains("bam_vec_WidthTestTable_Fixed") && !outcome.Ddl.Contains("bam_vec_WidthTestTable_GenFixed"));
@@ -83,8 +83,8 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
         .ShouldPass<OpenOutcome>((because, _, outcome) =>
         {
             because.ItsTrue($"a malformed first BLOB is refused ({outcome.MalformedFirst})", outcome.MalformedFirst.Contains("multiple of 4"));
-            because.ItsTrue($"and records nothing ({outcome.WidthAfterMalformed})", outcome.WidthAfterMalformed == "WidthTestTable.Open=null");
-            because.ItsTrue($"the first vector sets the width to 3 ({outcome.Width})", outcome.Width == "WidthTestTable.Open=3");
+            because.ItsTrue($"and records nothing ({outcome.WidthAfterMalformed})", outcome.WidthAfterMalformed == "WidthTestTable.Open=null/open");
+            because.ItsTrue($"the first vector sets the width to 3 ({outcome.Width})", outcome.Width == "WidthTestTable.Open=3/open");
             because.ItsTrue($"a 4-wide insert is refused naming the column ({outcome.WideInsert})", outcome.WideInsert.Contains("vector width mismatch") && outcome.WideInsert.Contains("WidthTestTable.Open"));
             because.ItsTrue($"a 4-wide update is refused ({outcome.WideUpdate})", outcome.WideUpdate.Contains("vector width mismatch"));
             because.ItsTrue($"a 3-wide update is allowed ({outcome.SameWidthUpdate ?? "ok"})", outcome.SameWidthUpdate == null);
@@ -131,12 +131,12 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
     {
         using SQLiteConnection connection = new SQLiteConnection(database.ConnectionString);
         connection.Open();
-        using SQLiteCommand command = new SQLiteCommand($"SELECT TableName, ColumnName, Dimensions FROM {SQLiteVectorWidths.TableName} ORDER BY ColumnName", connection);
+        using SQLiteCommand command = new SQLiteCommand($"SELECT TableName, ColumnName, Dimensions, IsOpenWidth FROM {SQLiteVectorWidths.TableName} ORDER BY ColumnName", connection);
         using SQLiteDataReader reader = command.ExecuteReader();
         List<string> widths = new List<string>();
         while (reader.Read())
         {
-            widths.Add($"{reader.GetString(0)}.{reader.GetString(1)}={(reader.IsDBNull(2) ? "null" : reader.GetInt64(2).ToString())}");
+            widths.Add($"{reader.GetString(0)}.{reader.GetString(1)}={(reader.IsDBNull(2) ? "null" : reader.GetInt64(2).ToString())}{(reader.GetInt64(3) == 1 ? "/open" : "")}");
         }
         return widths.ToArray();
     }

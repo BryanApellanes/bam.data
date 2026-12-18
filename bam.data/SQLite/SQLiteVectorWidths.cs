@@ -10,7 +10,8 @@ namespace Bam.Data
     /// <c>BEFORE INSERT</c> and a <c>BEFORE UPDATE</c> trigger record the first non-null value's width and then refuse
     /// any value of another width, so every value in one database has one width, whoever writes it.</description></item>
     /// </list>
-    /// The table is also how reverse extraction recognizes a BLOB as a vector column and recovers its width.
+    /// The table is also how reverse extraction recognizes a BLOB as a vector column and recovers its width;
+    /// <c>IsOpenWidth</c> keeps an open column open after its first write sets <c>Dimensions</c>.
     /// </summary>
     public static class SQLiteVectorWidths
     {
@@ -40,8 +41,8 @@ namespace Bam.Data
             bool openWidth = dimensions <= 0;
             List<string> statements = new List<string>
             {
-                $"CREATE TABLE IF NOT EXISTS {TableName} (TableName TEXT NOT NULL, ColumnName TEXT NOT NULL, Dimensions INTEGER NULL, PRIMARY KEY (TableName, ColumnName))",
-                $"INSERT OR IGNORE INTO {TableName} (TableName, ColumnName, Dimensions) VALUES ({Literal(tableName)}, {Literal(columnName)}, {(openWidth ? "NULL" : dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture))})"
+                $"CREATE TABLE IF NOT EXISTS {TableName} (TableName TEXT NOT NULL, ColumnName TEXT NOT NULL, Dimensions INTEGER NULL, IsOpenWidth INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (TableName, ColumnName))",
+                $"INSERT OR IGNORE INTO {TableName} (TableName, ColumnName, Dimensions, IsOpenWidth) VALUES ({Literal(tableName)}, {Literal(columnName)}, {(openWidth ? "NULL, 1" : dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", 0")})"
             };
             if (openWidth)
             {
