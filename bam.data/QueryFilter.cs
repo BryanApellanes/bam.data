@@ -310,7 +310,12 @@ namespace Bam.Data
         /// </summary>
         /// <param name="value">The value to compare against.</param>
         /// <returns>A QueryFilter with the equality comparison.</returns>
-        /// <remarks>A <see cref="ulong"/> binds the way <c>==</c> does (see <see cref="AddUlongComparison"/>).</remarks>
+        /// <remarks>
+        /// A <see cref="ulong"/> binds the way <c>==</c> does. An untyped filter doesn't know its column's kind, so it binds a <see cref="ulong"/> raw, as a key or
+        /// foreign-key column holds it, and saturates a value above <see cref="long.MaxValue"/>. A plain
+        /// <see cref="ulong"/> column is stored mapped to <see cref="long"/>, so compare it through the generated
+        /// <see cref="QueryFilter{C}"/> columns class, which binds by column kind (bam.data#93).
+        /// </remarks>
         public virtual QueryFilter IsEqualTo(object value)
         {
             if (value is ulong unsigned)
@@ -326,7 +331,12 @@ namespace Bam.Data
         /// </summary>
         /// <param name="value">The value to compare against.</param>
         /// <returns>A QueryFilter with the inequality comparison.</returns>
-        /// <remarks>A <see cref="ulong"/> binds the way <c>!=</c> does (see <see cref="AddUlongComparison"/>).</remarks>
+        /// <remarks>
+        /// A <see cref="ulong"/> binds the way <c>!=</c> does. An untyped filter doesn't know its column's kind, so it binds a <see cref="ulong"/> raw, as a key or
+        /// foreign-key column holds it, and saturates a value above <see cref="long.MaxValue"/>. A plain
+        /// <see cref="ulong"/> column is stored mapped to <see cref="long"/>, so compare it through the generated
+        /// <see cref="QueryFilter{C}"/> columns class, which binds by column kind (bam.data#93).
+        /// </remarks>
         public virtual QueryFilter IsNotEqualTo(object value)
         {
             if (value is ulong unsigned)

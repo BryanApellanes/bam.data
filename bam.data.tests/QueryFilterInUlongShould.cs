@@ -229,6 +229,31 @@ public class QueryFilterInUlongShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void PassANullUlongBoundThroughOnATypedFilter()
+    {
+        When.A<TestOrderLineColumns>("compares a typed column with a null ulong? bound, as the untyped operators already allow (bam.data#98 r1)",
+            new TestOrderLineColumns("Key"),
+            (_) =>
+            {
+                ulong? none = null;
+                return new[]
+                {
+                    Bound(new TestOrderLineColumns("Key") < none), Bound(new TestOrderLineColumns("Key") > none),
+                    Bound(new TestOrderLineColumns("Key") <= none), Bound(new TestOrderLineColumns("Key") >= none),
+                    Bound(new QueryFilter("Key") < none),
+                };
+            })
+        .TheTest
+        .ShouldPass<string[]>((because, _, bounds) =>
+        {
+            because.ItsTrue($"each operator keeps its token and passes the null through instead of throwing ({string.Join(", ", bounds)})",
+                bounds.SequenceEqual(new[] { "< ", "> ", "<= ", ">= ", "< " }));
+        })
+        .SoBeHappy()
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void LeaveNonUlongInValuesAlone()
     {
         When.A<TestOrderLineColumns>("builds an In over strings and longs on a plain column",

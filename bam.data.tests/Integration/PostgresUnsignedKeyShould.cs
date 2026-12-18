@@ -57,7 +57,7 @@ public class PostgresUnsignedKeyShould : IntegrationTestMenuContainer
                     TestItem.Where(c => c.Id == AboveLong, null, database).Count,
                     TestItem.Where(c => c.Id > (object)AboveLong, null, database).Count,
                     TestItem.Where(c => c.Id != AboveLong, null, database).Count,
-                    TestItem.Where(c => c.Id.In(new[] { first, AboveLong }), null, database).Select(item => item.Name).ToArray(),
+                    TestItem.Where(c => c.Id.In(new[] { first, AboveLong }), null, database).Select(item => item.Name ?? string.Empty).ToArray(),
                     Plan(database, new NpgsqlParameterBuilder().BuildParameter(new ParameterInfo { ColumnName = "Id", Number = 1, Value = first })),
                     Plan(database, new NpgsqlParameter(":Id1", Convert.ToDecimal(first))),
                     FilterPlan(database, new TestItemColumns("Id") == AboveLong),

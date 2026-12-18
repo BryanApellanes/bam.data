@@ -267,7 +267,9 @@ namespace Bam.Data
         /// </summary>
         /// <remarks>
         /// Boxed <see cref="ulong"/> values are bound the way <c>==</c> binds them: mapped to <see cref="long"/> for a
-        /// plain column, raw for a key or foreign-key column (bam.data#54). Other values pass through unchanged.
+        /// plain column, raw for a key or foreign-key column (bam.data#54). Other values pass through unchanged. A raw
+        /// key or foreign-key value above <see cref="long.MaxValue"/> can't match a stored key, so it is left out; when
+        /// no value is left, the filter matches nothing (bam.data#93).
         /// </remarks>
         public new QueryFilter<C> In(params object[] values)
         {
@@ -286,7 +288,9 @@ namespace Bam.Data
         /// <remarks>
         /// Each value is bound the way <c>==</c> binds it: mapped to <see cref="long"/> for a plain column, as
         /// <see cref="ulong"/> columns are stored, and raw for a key or foreign-key column. Binding the raw values made an
-        /// <c>In</c> over a plain <see cref="ulong"/> column match nothing (bam.data#54).
+        /// <c>In</c> over a plain <see cref="ulong"/> column match nothing (bam.data#54). A raw key or foreign-key value
+        /// above <see cref="long.MaxValue"/> can't match a stored key, so it is left out; when no value is left, the
+        /// filter matches nothing (bam.data#93).
         /// </remarks>
         public QueryFilter<C> In(ulong[] values)
         {
@@ -733,22 +737,50 @@ namespace Bam.Data
 
         public static QueryFilter<C> operator <(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlong("<", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, "<", value!));
+                return c;
+            }
+
+            return c.AddUlong("<", value.Value);
         }
 
         public static QueryFilter<C> operator >(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlong(">", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, ">", value!));
+                return c;
+            }
+
+            return c.AddUlong(">", value.Value);
         }
 
         public static QueryFilter<C> operator <=(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlong("<=", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, "<=", value!));
+                return c;
+            }
+
+            return c.AddUlong("<=", value.Value);
         }
 
         public static QueryFilter<C> operator >=(QueryFilter<C> c, ulong? value)
         {
-            return c.AddUlong(">=", value!.Value);
+            if (value == null)
+            {
+                // As the untyped operator does: a null bound is passed through rather than throwing.
+                c.Add(new Comparison(c.ColumnName, ">=", value!));
+                return c;
+            }
+
+            return c.AddUlong(">=", value.Value);
         }
 
         public static QueryFilter<C> operator ==(QueryFilter<C> c, decimal? value)
