@@ -48,7 +48,8 @@ public class SqliteVectorShould : UnitTestMenuContainer
                 builder.GetColumnDefinition(new VectorColumnAttribute(3) { Name = "Embedding" }),
                 builder.GetColumnDefinition(new VectorColumnAttribute { Name = "Embedding" }),
                 builder.GetColumnDefinition(new VectorColumnAttribute(2) { Name = "E", AllowNull = false }),
-                IndexDdl()))
+                IndexDdl(),
+                Error(() => new SQLiteSqlStringBuilder().WriteCreateIndexes(typeof(GinIndexTestTableDao)))?.Contains("access-method") == true))
         .TheTest
         .ShouldPass<DdlOutcome>((because, _, outcome) =>
         {
@@ -56,6 +57,7 @@ public class SqliteVectorShould : UnitTestMenuContainer
             because.ItsTrue($"open width has no check ({outcome.Open})", outcome.Open == "\"Embedding\" BLOB");
             because.ItsTrue($"NOT NULL is kept ({outcome.Required})", outcome.Required == "\"E\" BLOB NOT NULL CHECK (\"E\" IS NULL OR length(\"E\") = 8)");
             because.ItsTrue($"a vector index writes nothing ({outcome.IndexDdl})", !outcome.IndexDdl.Contains("ivfflat") && !outcome.IndexDdl.Contains("Embedding"));
+            because.ItsTrue("any other index with access-method options is still refused", outcome.OtherAccessMethodRefused);
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -277,7 +279,28 @@ public class SqliteVectorShould : UnitTestMenuContainer
     }
 
     private sealed record EncodingOutcome(string Hex, float[] Odd, bool RefusesThreeBytes, bool RefusesEmpty);
-    private sealed record DdlOutcome(string Fixed, string Open, string Required, string IndexDdl);
+    private sealed record DdlOutcome(string Fixed, string Open, string Required, string IndexDdl, bool OtherAccessMethodRefused);
+
+    /// <summary>
+    /// A table with a non-vector index that declares an access method, which SQLite must still refuse.
+    /// </summary>
+    [Table("GinIndexTestTable", "VectorTest")]
+    private sealed class GinIndexTestTableDao : Dao
+    {
+        [Column(Name = "Tags", DbDataType = "TEXT", AllowNull = true)]
+        [Index(AccessMethod = "gin")]
+        public string? Tags
+        {
+            get => GetStringValue("Tags");
+            set => SetValue("Tags", value!);
+        }
+
+        public override IQueryFilter GetUniqueFilter()
+        {
+            QueryFilter filter = new QueryFilter("Tags") == (Tags ?? string.Empty);
+            return filter;
+        }
+    }
     private sealed record OrderingOutcome(string Sql, string L2Sql, bool InnerProductRefused, DbType ParameterType, string ParameterHex);
     private sealed record DistanceOutcome(double? Orthogonal, double? Parallel, double? Opposite, double? L2, double? ZeroCosine, double? NullCosine, double? NullL2, string Mismatch);
     private sealed record RealFileOutcome(string[] Order, float[] Hydrated, string WrongWidth, string QueryWidth);
