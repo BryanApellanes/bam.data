@@ -86,7 +86,15 @@ public class SqliteVectorShould : UnitTestMenuContainer
                     innerProductRefused = true;
                 }
                 DbParameter parameter = new SQLiteParameterBuilder().BuildParameter(builder.Filters.OfType<VectorDistanceOrdering>().Single());
-                return new OrderingOutcome(builder.ToString(), l2.ToString(), innerProductRefused, parameter.DbType, Convert.ToHexString((byte[])parameter.Value!));
+                string[] refusedQueries = new[]
+                {
+                    QueryRefusal(new float[] { float.NaN, 1f }, VectorDistance.Cosine),
+                    QueryRefusal(new float[] { float.PositiveInfinity, 1f }, VectorDistance.Euclidean),
+                    QueryRefusal(new float[] { 1f, float.NegativeInfinity }, VectorDistance.Cosine),
+                    QueryRefusal(new float[] { 0f, 0f }, VectorDistance.Cosine)
+                };
+                bool zeroL2Allowed = QueryRefusal(new float[] { 0f, 0f }, VectorDistance.Euclidean) == string.Empty;
+                return new OrderingOutcome(builder.ToString(), l2.ToString(), innerProductRefused, parameter.DbType, Convert.ToHexString((byte[])parameter.Value!), refusedQueries, zeroL2Allowed);
             })
         .TheTest
         .ShouldPass<OrderingOutcome>((because, _, outcome) =>
@@ -97,6 +105,9 @@ public class SqliteVectorShould : UnitTestMenuContainer
             because.ItsTrue("inner product is refused", outcome.InnerProductRefused);
             because.ItsTrue($"the query vector binds as binary ({outcome.ParameterType})", outcome.ParameterType == DbType.Binary);
             because.ItsTrue($"in the BLOB layout ({outcome.ParameterHex})", outcome.ParameterHex == "0000803F0000004000004040");
+            because.ItsTrue($"NaN, +inf, -inf and an all-zero cosine query are refused ({string.Join(" | ", outcome.RefusedQueries)})",
+                outcome.RefusedQueries.All(message => message.Contains("Embedding")));
+            because.ItsTrue("an all-zero L2 query is allowed (its distances are real)", outcome.ZeroL2Allowed);
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -232,6 +243,19 @@ public class SqliteVectorShould : UnitTestMenuContainer
         }
     }
 
+    private static string QueryRefusal(float[] components, VectorDistance distance)
+    {
+        try
+        {
+            new SQLiteSqlStringBuilder().OrderByNearest("Embedding", new Vector(components), distance);
+            return string.Empty;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     private static string IndexDdl()
     {
         SQLiteSqlStringBuilder builder = new SQLiteSqlStringBuilder();
@@ -305,7 +329,7 @@ public class SqliteVectorShould : UnitTestMenuContainer
             return filter;
         }
     }
-    private sealed record OrderingOutcome(string Sql, string L2Sql, bool InnerProductRefused, DbType ParameterType, string ParameterHex);
+    private sealed record OrderingOutcome(string Sql, string L2Sql, bool InnerProductRefused, DbType ParameterType, string ParameterHex, string[] RefusedQueries, bool ZeroL2Allowed);
     private sealed record DistanceOutcome(double? Orthogonal, double? Parallel, double? Opposite, double? L2, double? ZeroCosine, double? NullCosine, double? NullL2, string Mismatch);
     private sealed record RealFileOutcome(string[] Order, float[] Hydrated, string WrongWidth, string QueryWidth);
 }

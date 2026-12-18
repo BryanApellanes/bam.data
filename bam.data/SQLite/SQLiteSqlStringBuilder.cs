@@ -164,8 +164,21 @@ namespace Bam.Data
         /// <param name="value">The query vector.</param>
         /// <param name="distance">The distance semantics to order by.</param>
         /// <exception cref="NotSupportedException">Thrown for <see cref="VectorDistance.InnerProduct"/>.</exception>
+        /// <exception cref="ArgumentException">
+        /// Thrown when the query vector has a NaN or infinite component, or is all zeros under
+        /// <see cref="VectorDistance.Cosine"/>: every row's distance would be NULL, so the order would be arbitrary.
+        /// </exception>
         public override ISqlStringBuilder OrderByNearest(string columnName, Vector value, VectorDistance distance)
         {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Values.Any(component => !float.IsFinite(component)))
+            {
+                throw new ArgumentException($"A query vector for {columnName} must have finite components; this one has NaN or infinity, so no row would have a distance.", nameof(value));
+            }
+            if (distance == VectorDistance.Cosine && value.Values.All(component => component == 0f))
+            {
+                throw new ArgumentException($"A cosine query vector for {columnName} can't be all zeros: a zero vector has no direction, so no row would have a distance.", nameof(value));
+            }
             VectorDistanceFunctionOrdering ordering = new VectorDistanceFunctionOrdering(columnName, SQLiteVectorFunctions.FunctionNameFor(distance), value, distance)
             {
                 ColumnNameFormatter = this.ColumnNameFormatter
