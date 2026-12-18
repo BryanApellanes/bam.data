@@ -285,7 +285,7 @@ public class SqliteVectorShould : UnitTestMenuContainer
     /// A table with a non-vector index that declares an access method, which SQLite must still refuse.
     /// </summary>
     [Table("GinIndexTestTable", "VectorTest")]
-    private sealed class GinIndexTestTableDao : Dao
+    private sealed class GinIndexTestTableDao : Bam.Data.Dao
     {
         [Column(Name = "Tags", DbDataType = "TEXT", AllowNull = true)]
         [Index(AccessMethod = "gin")]
