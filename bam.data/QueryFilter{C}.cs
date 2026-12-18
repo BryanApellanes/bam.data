@@ -212,6 +212,18 @@ namespace Bam.Data
         }
 
         /// <summary>
+        /// Adds a comparison that matches values containing <paramref name="value"/> literally, ignoring case, the same way on
+        /// every provider (<see cref="ContainsIgnoringCaseComparison"/>).
+        /// </summary>
+        /// <param name="value">The text to find.</param>
+        /// <returns>This QueryFilter instance for method chaining.</returns>
+        public new QueryFilter<C> ContainsIgnoringCase(object value)
+        {
+            this.Add(new ContainsIgnoringCaseComparison(this.ColumnName, value));
+            return this;
+        }
+
+        /// <summary>
         /// Adds an equality comparison for this column and the specified value.
         /// </summary>
         /// <param name="value">The value to compare for equality. A <see cref="ulong"/> binds the way <c>==</c> does:

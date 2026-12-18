@@ -223,6 +223,41 @@ public class DaoCrudShould : UnitTestMenuContainer
     }
 
     [UnitTest]
+    public void SearchContainsIgnoringCase()
+    {
+        SQLiteDatabase db = SetupDb();
+
+        After.Setup(reg => reg.Set<IDatabase>(db))
+        .When<IDatabase>("searches Description ignoring case, with LIKE wildcards in the text", (database) =>
+        {
+            new TestItem(database) { Name = "A", Description = "Disk {0} is full" }.Save(database);
+            new TestItem(database) { Name = "B", Description = "DISK warning" }.Save(database);
+            new TestItem(database) { Name = "C", Description = "Memory 50% used" }.Save(database);
+            new TestItem(database) { Name = "D", Description = "Memory 500 used" }.Save(database);
+            new TestItem(database) { Name = "E", Description = "under_score" }.Save(database);
+            new TestItem(database) { Name = "F", Description = "underXscore" }.Save(database);
+            new TestItem(database) { Name = "G", Description = "bang!x" }.Save(database);
+            return new IgnoringCaseOutcome(
+                Names(TestItem.Where(c => c.Description.ContainsIgnoringCase("disk"), database)),
+                Names(TestItem.Where(c => c.Description.Contains("disk"), database)),
+                Names(TestItem.Where(c => c.Description.ContainsIgnoringCase("50%"), database)),
+                Names(TestItem.Where(c => c.Description.ContainsIgnoringCase("UNDER_"), database)),
+                Names(TestItem.Where(c => c.Description.ContainsIgnoringCase("g!X"), database)));
+        })
+        .TheTest
+        .ShouldPass<IgnoringCaseOutcome>((because, outcome) =>
+        {
+            because.ItsTrue("\"disk\" finds both ASCII spellings: " + string.Join(",", outcome.Disk), outcome.Disk.SequenceEqual(new[] { "A", "B" }));
+            because.ItsTrue("\"50%\" is literal, not a wildcard: " + string.Join(",", outcome.Percent), outcome.Percent.SequenceEqual(new[] { "C" }));
+            because.ItsTrue("\"UNDER_\" is literal: " + string.Join(",", outcome.Underscore), outcome.Underscore.SequenceEqual(new[] { "E" }));
+            because.ItsTrue("the escape character itself is literal: " + string.Join(",", outcome.Bang), outcome.Bang.SequenceEqual(new[] { "G" }));
+            because.ItsTrue("plain Contains is unchanged: SQLite's LIKE already ignores ASCII case (" + string.Join(",", outcome.PlainDisk) + ")", outcome.PlainDisk.SequenceEqual(new[] { "A", "B" }));
+        })
+        .SoBeHappy(cleanup => CleanupDb(db))
+        .UnlessItFailed();
+    }
+
+    [UnitTest]
     public void SearchContains()
     {
         SQLiteDatabase db = SetupDb();
@@ -511,4 +546,11 @@ public class DaoCrudShould : UnitTestMenuContainer
 
     private sealed record OutOfRangeKeyOutcome(ulong[] Ids, ulong[] BoxedAboveMax, ulong[] BoxedBelowMax, ulong[] BoxedFromMiddle, ulong[] EqualsMax, ulong[] NotEqualsMax,
         ulong[] InWithMax, ulong[] InOnlyMax, ulong[] UntypedEquals, ulong[] UntypedAboveMax, ulong[] HeldAboveMax);
+
+    private static List<string> Names(TestItemCollection items)
+    {
+        return items.Select(item => item.Name ?? string.Empty).OrderBy(name => name, StringComparer.Ordinal).ToList();
+    }
+
+    private sealed record IgnoringCaseOutcome(List<string> Disk, List<string> PlainDisk, List<string> Percent, List<string> Underscore, List<string> Bang);
 }
