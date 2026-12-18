@@ -113,7 +113,7 @@ namespace Bam.Data
             string type = column.DbDataType;
             if ("vector".Equals(type, StringComparison.OrdinalIgnoreCase))
             {
-                throw new NotSupportedException($"{this.GetType().Name} does not support vector columns: declared as {column.Name}.");
+                return GetVectorColumnDefinition(column);
             }
             if ("uuid[]".Equals(type, StringComparison.OrdinalIgnoreCase))
             {
@@ -132,6 +132,77 @@ namespace Bam.Data
                 type = "INTEGER"; // sqlite doesn't have a separate Bit/bool
             }
             return string.Format("\"{0}\" {1}{2}{3}", column.Name, type, GetColumnDefaultClause(column), column.AllowNull ? "" : " NOT NULL");
+        }
+
+        /// <summary>
+        /// Renders a vector column as a BLOB of little-endian float32 components (<see cref="VectorBlobEncoding"/>,
+        /// bam.data#6). A fixed width adds a CHECK on the BLOB's length, so SQLite itself refuses a value of the wrong
+        /// width; an open width (<see cref="VectorColumnAttribute.IsOpenWidth"/>) adds none.
+        /// </summary>
+        /// <param name="column">The vector column.</param>
+        /// <returns>The column definition.</returns>
+        protected virtual string GetVectorColumnDefinition(ColumnAttribute column)
+        {
+            int dimensions = column is VectorColumnAttribute vectorColumn ? vectorColumn.Dimensions : ParseDimensions(column);
+            string check = dimensions > 0
+                ? string.Format(" CHECK (\"{0}\" IS NULL OR length(\"{0}\") = {1})", column.Name, dimensions * VectorBlobEncoding.BytesPerComponent)
+                : string.Empty;
+            return string.Format("\"{0}\" BLOB{1}{2}", column.Name, column.AllowNull ? "" : " NOT NULL", check);
+        }
+
+        private static int ParseDimensions(ColumnAttribute column)
+        {
+            return int.TryParse(column.MaxLength, out int dimensions) ? dimensions : 0;
+        }
+
+        /// <summary>
+        /// Orders results nearest first by the SQL distance function for <paramref name="distance"/>
+        /// (<see cref="SQLiteVectorFunctions"/>), with rows that have no vector last. The query vector joins the
+        /// parameter list and binds as a BLOB.
+        /// </summary>
+        /// <param name="columnName">The vector column to measure distance against.</param>
+        /// <param name="value">The query vector.</param>
+        /// <param name="distance">The distance semantics to order by.</param>
+        /// <exception cref="NotSupportedException">Thrown for <see cref="VectorDistance.InnerProduct"/>.</exception>
+        /// <exception cref="ArgumentException">
+        /// Thrown when the query vector has a NaN or infinite component, or is all zeros under
+        /// <see cref="VectorDistance.Cosine"/>: every row's distance would be NULL, so the order would be arbitrary.
+        /// </exception>
+        public override ISqlStringBuilder OrderByNearest(string columnName, Vector value, VectorDistance distance)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Values.Any(component => !float.IsFinite(component)))
+            {
+                throw new ArgumentException($"A query vector for {columnName} must have finite components; this one has NaN or infinity, so no row would have a distance.", nameof(value));
+            }
+            if (distance == VectorDistance.Cosine && value.Values.All(component => component == 0f))
+            {
+                throw new ArgumentException($"A cosine query vector for {columnName} can't be all zeros: a zero vector has no direction, so no row would have a distance.", nameof(value));
+            }
+            VectorDistanceFunctionOrdering ordering = new VectorDistanceFunctionOrdering(columnName, SQLiteVectorFunctions.FunctionNameFor(distance), value, distance)
+            {
+                ColumnNameFormatter = this.ColumnNameFormatter
+            };
+            NextNumber = ordering.SetNumber(NextNumber);
+            this.parameters.Add(ordering);
+            Builder.AppendFormat("ORDER BY {0}", ordering.ToString());
+            return this;
+        }
+
+        /// <summary>
+        /// Leaves out vector indexes (<see cref="VectorIndexAttribute"/>): SQLite ranks by scanning with
+        /// <see cref="SQLiteVectorFunctions"/>, so there is no approximate index to build (bam.data#6). Every other
+        /// declared index is written as usual.
+        /// </summary>
+        /// <param name="daoType">The Dao type whose index declarations to resolve.</param>
+        protected override IEnumerable<IndexDefinition> GetIndexDefinitions(Type daoType)
+        {
+            return base.GetIndexDefinitions(daoType).Where(index => !IsVectorIndex(index));
+        }
+
+        private static bool IsVectorIndex(IndexDefinition index)
+        {
+            return index.OperatorClass is not null && index.OperatorClass.StartsWith("vector_", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

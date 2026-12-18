@@ -87,8 +87,7 @@ public class VectorDataShould : UnitTestMenuContainer
                     new MsSqlSqlStringBuilder(),
                     new MySqlSqlStringBuilder(),
                     new OracleSqlStringBuilder(),
-                    new FirebirdSqlSqlStringBuilder(),
-                    new SQLiteSqlStringBuilder()
+                    new FirebirdSqlSqlStringBuilder()
                 };
                 foreach (SchemaWriter writer in writers)
                 {
@@ -126,7 +125,7 @@ public class VectorDataShould : UnitTestMenuContainer
         .ShouldPass(because =>
         {
             int[] results = (int[])because.Result;
-            because.ItsTrue("all five non-Postgres writers reject vector columns", results[0] == 5);
+            because.ItsTrue("the four writers without vector support reject vector columns", results[0] == 4);
             because.ItsTrue("base OrderByNearest is not supported", results[1] == 1);
             because.ItsTrue("base WriteCreateIndexes rejects declared vector indexes", results[2] == 1);
         })

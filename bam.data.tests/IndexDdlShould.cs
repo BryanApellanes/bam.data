@@ -177,8 +177,7 @@ public class IndexDdlShould : UnitTestMenuContainer
                     msSqlWriter,
                     new MySqlSqlStringBuilder(),
                     new OracleSqlStringBuilder(),
-                    new FirebirdSqlSqlStringBuilder(),
-                    new SQLiteSqlStringBuilder()
+                    new FirebirdSqlSqlStringBuilder()
                 };
                 foreach (SchemaWriter writer in writers)
                 {
@@ -196,7 +195,7 @@ public class IndexDdlShould : UnitTestMenuContainer
         .TheTest
         .ShouldPass<int>((because, guards) =>
         {
-            because.ItsTrue("all five non-Postgres writers reject access-method-bearing indexes", guards == 5);
+            because.ItsTrue("the four writers without vector support reject access-method-bearing indexes (SQLite skips vector indexes, bam.data#6)", guards == 4);
         })
         .SoBeHappy()
         .UnlessItFailed();

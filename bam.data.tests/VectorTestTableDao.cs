@@ -19,6 +19,11 @@ namespace Bam.Tests
             this.SetKeyColumnName();
         }
 
+        public VectorTestTableDao(System.Data.DataRow row) : base(row)
+        {
+            this.SetKeyColumnName();
+        }
+
         [KeyColumn(Name = "Id", DbDataType = "BigInt", MaxLength = "19")]
         public ulong? Id
         {

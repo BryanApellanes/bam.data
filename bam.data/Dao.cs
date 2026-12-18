@@ -1789,6 +1789,10 @@ namespace Bam.Data
                 {
                     return Vector.Parse(literal);
                 }
+                if (val is byte[] blob && blob.Length > 0)
+                {
+                    return VectorBlobEncoding.FromBlob(blob); // SQLite's BLOB form (bam.data#6)
+                }
             }
             return null;
         }
