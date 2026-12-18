@@ -68,10 +68,45 @@ namespace Bam.Data.SQLite
             Register();
         }
 
+        /// <summary>
+        /// A database on the file <paramref name="connectionString"/>'s <c>Data Source</c> names, keeping every option the
+        /// string sets (bam.data#79). The data source becomes a full path, so <see cref="DatabaseFile"/> and the
+        /// connection name the same file. When the string sets no <c>BusyTimeout</c>, <see cref="BusyTimeoutMilliseconds"/>
+        /// is added, as <see cref="ConnectionStringFor"/> does.
+        /// </summary>
+        /// <param name="connectionString">A System.Data.SQLite connection string naming a database file.</param>
+        /// <returns>The database.</returns>
+        /// <exception cref="ArgumentException">The string is empty, names no data source, or names an in-memory or URI
+        /// data source, which has no file for <see cref="DatabaseFile"/>.</exception>
         public static SQLiteDatabase FromConnectionString(string connectionString)
         {
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new ArgumentException("A connection string is required.", nameof(connectionString));
+            }
+
             SQLiteConnectionStringBuilder builder = new SQLiteConnectionStringBuilder(connectionString);
-            return new SQLiteDatabase(builder.DataSource);
+            string dataSource = builder.DataSource;
+            if (string.IsNullOrWhiteSpace(dataSource))
+            {
+                throw new ArgumentException("The connection string names no Data Source.", nameof(connectionString));
+            }
+            if (dataSource.Trim().Equals(":memory:", StringComparison.OrdinalIgnoreCase) || dataSource.TrimStart().StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException($"The Data Source '{dataSource}' isn't a database file path.", nameof(connectionString));
+            }
+
+            FileInfo databaseFile = new FileInfo(dataSource);
+            builder.DataSource = databaseFile.FullName;
+            if (!builder.TryGetValue("BusyTimeout", out object? _))
+            {
+                builder.BusyTimeout = BusyTimeoutMilliseconds;
+            }
+
+            return new SQLiteDatabase(databaseFile)
+            {
+                ConnectionString = builder.ConnectionString
+            };
         }
         
         public IConnectionStringResolver? ConnectionStringResolver
@@ -157,12 +192,20 @@ namespace Bam.Data.SQLite
             return FromFile(new FileInfo(filePath));
         }
 
+        /// <summary>
+        /// A database on <paramref name="sqliteDatabaseFile"/>. <see cref="DatabaseFile"/> is that file and
+        /// <see cref="Database.ConnectionName"/> its name without the extension (bam.data#80). The connection string comes
+        /// from <see cref="ConnectionStringFor"/> on the file's full path, so a file whose extension isn't <c>.sqlite</c>
+        /// still opens as itself.
+        /// </summary>
+        /// <param name="sqliteDatabaseFile">The database file.</param>
+        /// <returns>The database.</returns>
         public static SQLiteDatabase FromFile(FileInfo sqliteDatabaseFile)
         {
-            string sqliteDatabaseFilePath = sqliteDatabaseFile.FullName;
-            return new SQLiteDatabase
+            FileInfo databaseFile = new FileInfo(sqliteDatabaseFile.FullName);
+            return new SQLiteDatabase(databaseFile)
             {
-                ConnectionString = ConnectionStringFor(sqliteDatabaseFilePath)
+                ConnectionString = ConnectionStringFor(databaseFile.FullName)
             };
         }
         
