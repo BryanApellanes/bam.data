@@ -34,6 +34,7 @@ namespace Bam.Data.SQLite
 
         static SQLiteDatabase()
         {
+            SQLiteVectorFunctions.EnsureRegistered(); // vec_distance_* for vector ordering (bam.data#6)
         }
 
         public SQLiteDatabase() : this(AppPaths.Data, "SQLiteDatabase")
