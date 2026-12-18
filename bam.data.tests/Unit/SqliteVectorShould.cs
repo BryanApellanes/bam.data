@@ -91,7 +91,7 @@ public class SqliteVectorShould : UnitTestMenuContainer
         .TheTest
         .ShouldPass<OrderingOutcome>((because, _, outcome) =>
         {
-            because.ItsTrue($"cosine ordering puts NULL vectors last ({outcome.Sql})", outcome.Sql.Contains("ORDER BY [Embedding] IS NULL, vec_distance_cosine([Embedding], @Embedding2)"));
+            because.ItsTrue($"cosine ordering puts NULL distances last ({outcome.Sql})", outcome.Sql.Contains("ORDER BY vec_distance_cosine([Embedding], @Embedding2) NULLS LAST"));
             because.ItsTrue("the limit follows", outcome.Sql.Contains("LIMIT 10"));
             because.ItsTrue($"Euclidean uses vec_distance_l2 ({outcome.L2Sql})", outcome.L2Sql.Contains("vec_distance_l2([Embedding], @Embedding1)"));
             because.ItsTrue("inner product is refused", outcome.InnerProductRefused);
@@ -149,6 +149,8 @@ public class SqliteVectorShould : UnitTestMenuContainer
                     Insert(database, 3, "west", new Vector(new float[] { -1f, 0f, 0f }));
                     Insert(database, 4, "none", null);
                     Insert(database, 5, "north-east", new Vector(new float[] { 1f, 1f, 0f }));
+                    Insert(database, 7, "zero", new Vector(new float[] { 0f, 0f, 0f }));
+                    Insert(database, 8, "nan", new Vector(new float[] { float.NaN, 1f, 0f }));
                     string? wrongWidth = Error(() => Insert(database, 6, "wide", new Vector(new float[] { 1f, 2f, 3f, 4f })));
 
                     SQLiteSqlStringBuilder query = new SQLiteSqlStringBuilder();
@@ -174,8 +176,10 @@ public class SqliteVectorShould : UnitTestMenuContainer
         .TheTest
         .ShouldPass<RealFileOutcome>((because, _, outcome) =>
         {
-            because.ItsTrue($"rows come nearest first, the row with no vector last ({string.Join(",", outcome.Order)})",
-                outcome.Order.SequenceEqual(new[] { "east", "north-east", "north", "west", "none" }));
+            because.ItsTrue($"rows come nearest first ({string.Join(",", outcome.Order)})",
+                outcome.Order.Take(4).SequenceEqual(new[] { "east", "north-east", "north", "west" }));
+            because.ItsTrue($"and the rows with no distance (no vector, a zero vector, NaN) come after every real match ({string.Join(",", outcome.Order)})",
+                outcome.Order.Length == 7 && outcome.Order.Skip(4).OrderBy(label => label).SequenceEqual(new[] { "nan", "none", "zero" }));
             because.ItsTrue($"the nearest row hydrates its Vector ({string.Join(",", outcome.Hydrated)})", outcome.Hydrated.SequenceEqual(new[] { 1f, 0f, 0f }));
             because.ItsTrue($"SQLite's CHECK refuses a 4-wide vector in a 3-wide column ({outcome.WrongWidth})", outcome.WrongWidth.Contains("CHECK", StringComparison.OrdinalIgnoreCase));
             because.ItsTrue($"a 2-wide query against 3-wide rows is an error naming both widths ({outcome.QueryWidth})",

@@ -189,7 +189,7 @@ namespace Bam.Data
 
         private static bool IsVectorIndex(IndexDefinition index)
         {
-            return index.OperatorClass != null && index.OperatorClass.StartsWith("vector_", StringComparison.OrdinalIgnoreCase);
+            return index.OperatorClass is not null && index.OperatorClass.StartsWith("vector_", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

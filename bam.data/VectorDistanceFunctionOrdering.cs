@@ -2,8 +2,9 @@ namespace Bam.Data
 {
     /// <summary>
     /// A <see cref="VectorDistanceOrdering"/> for providers that rank with a SQL function rather than an operator
-    /// (SQLite, bam.data#6). Renders <c>{column} IS NULL, {function}({column}, {prefix}{column}{number})</c>, so rows
-    /// with no vector sort last whatever the function returns for them.
+    /// (SQLite, bam.data#6). Renders <c>{function}({column}, {prefix}{column}{number}) NULLS LAST</c>. The function
+    /// returns NULL for a row with no vector, a zero vector's cosine distance and a NaN distance, and SQLite sorts NULL
+    /// first in ascending order, so <c>NULLS LAST</c> is what keeps every such row behind the real matches.
     /// </summary>
     public class VectorDistanceFunctionOrdering : VectorDistanceOrdering
     {
@@ -27,12 +28,11 @@ namespace Bam.Data
         public string FunctionName { get; }
 
         /// <summary>
-        /// Renders the ordering expression, e.g. <c>[Embedding] IS NULL, vec_distance_cosine([Embedding], @Embedding1)</c>.
+        /// Renders the ordering expression, e.g. <c>vec_distance_cosine([Embedding], @Embedding1) NULLS LAST</c>.
         /// </summary>
         public override string ToString()
         {
-            string column = ColumnNameFormatter(ColumnName);
-            return string.Format("{0} IS NULL, {1}({0}, {2}{3}{4})", column, FunctionName, ParameterPrefix, ColumnName, Number);
+            return string.Format("{0}({1}, {2}{3}{4}) NULLS LAST", FunctionName, ColumnNameFormatter(ColumnName), ParameterPrefix, ColumnName, Number);
         }
     }
 }
