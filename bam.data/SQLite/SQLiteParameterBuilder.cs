@@ -38,10 +38,17 @@ namespace Bam.Data
         }
 
         /// <summary>
-        /// Binds a <see cref="Vector"/> as a BLOB in <see cref="VectorBlobEncoding"/>'s layout (bam.data#6).
+        /// Binds a <see cref="Vector"/> as a BLOB in <see cref="VectorBlobEncoding"/>'s layout (bam.data#6). A NaN or
+        /// infinite component is refused, as pgvector refuses it: its distances would all be NULL, so the row could
+        /// never be ranked.
         /// </summary>
+        /// <exception cref="ArgumentException">Thrown when a component is NaN or infinite.</exception>
         private static SQLiteParameter BuildVectorParameter(string parameterName, Vector vector)
         {
+            if (vector.Values.Any(component => !float.IsFinite(component)))
+            {
+                throw new ArgumentException($"A vector for {parameterName} must have finite components; this one has NaN or infinity.", nameof(vector));
+            }
             return new SQLiteParameter(parameterName, DbType.Binary) { Value = VectorBlobEncoding.ToBlob(vector) };
         }
     }

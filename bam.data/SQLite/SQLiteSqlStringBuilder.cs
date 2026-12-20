@@ -31,6 +31,32 @@ namespace Bam.Data
             string tableName = Dao.TableName(daoType);
             string columnDefinitions = GetColumnDefinitions(columns);
             WriteCreateTable(tableName, columnDefinitions, GetForeignKeys(daoType));
+            // an existing table's missing vector columns are recorded when WriteAddMissingColumns adds them
+            IReadOnlyCollection<string>? existing = ExistingColumns?.Invoke(tableName);
+            HashSet<string>? existingNames = existing == null ? null : new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+            foreach (ColumnAttribute vectorColumn in columns.Where(IsVectorColumn))
+            {
+                if (existingNames == null || existingNames.Contains(vectorColumn.Name))
+                {
+                    WriteVectorWidths(tableName, vectorColumn);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Writes the statements that record a vector column's width and, for an open width, enforce it
+        /// (<see cref="SQLiteVectorWidths"/>, bam.data#6).
+        /// </summary>
+        /// <param name="tableName">The table holding the vector column.</param>
+        /// <param name="column">The vector column: a <see cref="VectorColumnAttribute"/>, or a generated
+        /// <c>[Column(DbDataType="vector", MaxLength="n")]</c>, whose empty MaxLength is an open width.</param>
+        protected virtual void WriteVectorWidths(string tableName, ColumnAttribute column)
+        {
+            foreach (string statement in SQLiteVectorWidths.GetStatements(tableName, column.Name, GetVectorDimensions(column)))
+            {
+                Builder.Append(statement);
+                Go();
+            }
         }
 
         public override void WriteCreateTable(string tableName, string columnDefinitions, dynamic[] fks)
@@ -65,6 +91,11 @@ namespace Bam.Data
                 definition = string.Format("{0} REFERENCES [{1}]({2})", definition, foreignKey.ReferencedTable, foreignKey.ReferencedKey);
             }
             Builder.AppendFormat(AddColumnFormat, TableNameFormatter(tableName), definition);
+            if (IsVectorColumn(column))
+            {
+                Go();
+                WriteVectorWidths(tableName, column);
+            }
         }
 
         protected override void WriteForeignKeys(Type daoType)
@@ -94,6 +125,12 @@ namespace Bam.Data
         {
             Builder.AppendFormat("DROP TABLE IF EXISTS {0}", tableName);
             Go();
+            // the table's triggers go with it; its recorded vector widths don't (bam.data#6)
+            foreach (string statement in SQLiteVectorWidths.GetDropStatements(tableName))
+            {
+                Builder.Append(statement);
+                Go();
+            }
             return this;
         }
 
@@ -136,23 +173,49 @@ namespace Bam.Data
 
         /// <summary>
         /// Renders a vector column as a BLOB of little-endian float32 components (<see cref="VectorBlobEncoding"/>,
-        /// bam.data#6). A fixed width adds a CHECK on the BLOB's length, so SQLite itself refuses a value of the wrong
-        /// width; an open width (<see cref="VectorColumnAttribute.IsOpenWidth"/>) adds none.
+        /// bam.data#6). A fixed width adds a CHECK that the value is a BLOB of that length, so SQLite itself refuses a
+        /// value of the wrong width or type; an open width (<see cref="VectorColumnAttribute.IsOpenWidth"/>) adds none.
         /// </summary>
         /// <param name="column">The vector column.</param>
         /// <returns>The column definition.</returns>
         protected virtual string GetVectorColumnDefinition(ColumnAttribute column)
         {
-            int dimensions = column is VectorColumnAttribute vectorColumn ? vectorColumn.Dimensions : ParseDimensions(column);
+            int dimensions = GetVectorDimensions(column);
             string check = dimensions > 0
-                ? string.Format(" CHECK (\"{0}\" IS NULL OR length(\"{0}\") = {1})", column.Name, dimensions * VectorBlobEncoding.BytesPerComponent)
+                ? string.Format(" CHECK (\"{0}\" IS NULL OR (typeof(\"{0}\") = 'blob' AND length(\"{0}\") = {1}))", column.Name, dimensions * VectorBlobEncoding.BytesPerComponent)
                 : string.Empty;
             return string.Format("\"{0}\" BLOB{1}{2}", column.Name, column.AllowNull ? "" : " NOT NULL", check);
         }
 
-        private static int ParseDimensions(ColumnAttribute column)
+        /// <summary>
+        /// Whether <paramref name="column"/> is a vector column, declared either way: <see cref="VectorColumnAttribute"/>
+        /// or a generated <c>[Column(DbDataType="vector")]</c>.
+        /// </summary>
+        private static bool IsVectorColumn(ColumnAttribute column)
         {
-            return int.TryParse(column.MaxLength, out int dimensions) ? dimensions : 0;
+            return column is VectorColumnAttribute || "vector".Equals(column.DbDataType, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// A vector column's declared width, or 0 for an open width (a generated column with no <c>MaxLength</c>).
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when a generated column's <c>MaxLength</c> is set but isn't a
+        /// positive whole number, rather than reading it as an open width.</exception>
+        private static int GetVectorDimensions(ColumnAttribute column)
+        {
+            if (column is VectorColumnAttribute vectorColumn)
+            {
+                return vectorColumn.Dimensions;
+            }
+            if (string.IsNullOrEmpty(column.MaxLength))
+            {
+                return 0;
+            }
+            if (int.TryParse(column.MaxLength, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int dimensions) && dimensions > 0)
+            {
+                return dimensions;
+            }
+            throw new ArgumentException($"Vector column {column.Name} has MaxLength \"{column.MaxLength}\"; a vector width is a positive whole number, or empty for an open width.", nameof(column));
         }
 
         /// <summary>
