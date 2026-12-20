@@ -355,12 +355,14 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
                     SQLiteSqlStringBuilder schema = new SQLiteSqlStringBuilder();
                     schema.ExistingColumns = table => database.GetTableColumnNames(schema.TableNameFormatter(table));
                     schema.WriteSchemaScript(typeof(WidthTestTableDao));
-                    int failedStatements = 0;
-                    database.CommandException += (_, _) => failedStatements++;
+                    // The script's CREATE TABLE fails tolerantly because the table exists; a width statement run before its
+                    // column exists would fail with "no such column" instead.
+                    List<string> failures = new List<string>();
+                    database.CommandException += (_, args) => failures.Add(((DatabaseExecutionEventArgs)args).Message ?? string.Empty);
                     database.ExecuteSchemaScript(schema, new SQLiteParameterBuilder());
                     string[] widths = Widths(database);
                     string? three = Error(() => Execute(database, "INSERT INTO WidthTestTable (Id, Open) VALUES (2, @v)", Vector(1f, 0f, 0f)));
-                    return new PopulatedOutcome(widths, three, Width(database, "Open"), failedStatements);
+                    return new PopulatedOutcome(widths, three, Width(database, "Open"), failures.ToArray());
                 }
                 finally
                 {
@@ -374,7 +376,8 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
             because.ItsTrue($"each added column is recorded from its declaration, not its name ({string.Join(";", outcome.Widths)})",
                 outcome.Widths.SequenceEqual(new[] { "WidthTestTable.Fixed=3", "WidthTestTable.GenFixed=3", "WidthTestTable.GenOpen=null/open", "WidthTestTable.Open=null/open" }));
             because.ItsTrue($"so a 3-wide write is accepted ({outcome.Three ?? "ok"}) and sets the width ({outcome.Width})", outcome.Three == null && outcome.Width == "3/open");
-            because.ItsTrue($"and no width statement ran before its column existed ({outcome.FailedStatements} failed)", outcome.FailedStatements == 0);
+            because.ItsTrue($"and no width statement ran before its column existed; the only failures are for objects that exist ({string.Join(" | ", outcome.Failures)})",
+                outcome.Failures.All(failure => failure.Contains("already exists", StringComparison.OrdinalIgnoreCase)));
         })
         .SoBeHappy()
         .UnlessItFailed();
@@ -520,7 +523,7 @@ public class SqliteVectorWidthsShould : UnitTestMenuContainer
     private sealed record OpenOutcome(string MalformedFirst, string WidthAfterMalformed, string Width, string WideInsert, string WideUpdate, string? SameWidthUpdate, string[] Order);
     private sealed record ResetOutcome(string AfterDrop, string? FourAfterDrop, string AfterReinsert, string? FiveAfterDelete, string AfterDelete, string ThreeAfterDelete, string KeptFour, string? KeptFive);
     private sealed record ConflictOutcome(string[] RefusedFour, string[] AcceptedThree, string Width);
-    private sealed record PopulatedOutcome(string[] Widths, string? Three, string Width, int FailedStatements);
+    private sealed record PopulatedOutcome(string[] Widths, string? Three, string Width, string[] Failures);
     private sealed record AddOutcome(string[] Widths, string[] Triggers, string SecondWidth, string WrongFixed);
     private sealed record TypeOutcome(string OpenText, string FixedInteger, string FixedText, string AfterSkipped, string? Three, string Width);
     private sealed record SeedOutcome(string LegacyWidth, string LegacyFour, int TriggerCount, string CollidingFour);
