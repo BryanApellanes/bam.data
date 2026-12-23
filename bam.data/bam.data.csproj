@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <PackageReference Include="Stub.System.Data.SQLite.Core.NetStandard" Version="1.0.119" />
+    <PackageReference Include="YUICompressor.NET" Version="3.1.0" />
   </ItemGroup>
 
   <ItemGroup>
